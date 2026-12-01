@@ -11,8 +11,8 @@ Apito Engine is a self-hosted GraphQL stack. You run it on infrastructure you co
 Licensed under AGPL-3.0. You can use, modify and self-host it. If you run a modified version as a network service, you must publish your changes under AGPL-3.0. A commercial license is available from Apito LLC. Releases v1.8.26 to v1.8.30 remain FSL-1.1-ALv2; see LICENSING.md.
 
 <p align="center">
-  <a href="https://apito.io"><strong>Website</strong></a> ·
-  <a href="https://apito.io/docs"><strong>Documentation</strong></a> ·
+  <a href="https://apito.io?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-website"><strong>Website</strong></a> ·
+  <a href="https://apito.io/docs?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs"><strong>Documentation</strong></a> ·
   <a href="https://discord.gg/Xb7p2ddC6E"><strong>Discord</strong></a>
 </p>
 
@@ -35,13 +35,13 @@ Licensed under AGPL-3.0. You can use, modify and self-host it. If you run a modi
 
 ## Features
 
-- **GraphQL APIs** - Connect your database and get a GraphQL API. [Docs](https://apito.io/docs)
-- **Plugins** - Extend the engine with Go plugins and HashiCorp plugins. [Docs](https://apito.io/docs/developing-plugins/first-plugin/)
-- **Databases** - SQLite, PostgreSQL, MySQL, MariaDB, and MongoDB. [Docs](https://apito.io/docs/platform/database-design/)
-- **Authentication** - JWT auth, role-based access control, and API keys. [Docs](https://apito.io/docs/platform/auth/)
-- **Subscriptions** - WebSocket GraphQL subscriptions. [Docs](https://apito.io/docs)
-- **Functions** - Function execution inside GraphQL queries and mutations. [Docs](https://apito.io/docs/platform/functions/)
-- **File Storage** - File upload and management. [Docs](https://apito.io/docs/platform/files/)
+- **GraphQL APIs** - Connect your database and get a GraphQL API. [Docs](https://apito.io/docs?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- **Plugins** - Extend the engine with Go plugins and HashiCorp plugins. [Docs](https://apito.io/docs/developing-plugins/first-plugin/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- **Databases** - SQLite, PostgreSQL, MySQL, MariaDB, and MongoDB. [Docs](https://apito.io/docs/platform/database-design/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- **Authentication** - JWT auth, role-based access control, and API keys. [Docs](https://apito.io/docs/platform/auth/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- **Subscriptions** - WebSocket GraphQL subscriptions. [Docs](https://apito.io/docs?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- **Functions** - Function execution inside GraphQL queries and mutations. [Docs](https://apito.io/docs/platform/functions/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- **File Storage** - File upload and management. [Docs](https://apito.io/docs/platform/files/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
 - **📊 Admin Dashboard** - Comprehensive dashboard for schema management, data browsing, and analytics.
 
 ### 🎯 Apito Console
@@ -431,19 +431,19 @@ We welcome contributions! Please see our [Contributing Guide](CONTRIBUTING.md) f
 
 - **Discord** - [Discord](https://discord.gg/Xb7p2ddC6E)
 - **GitHub Issues** - [GitHub Issues](https://github.com/apito-io/engine/issues)
-- **Documentation** - [apito.io/docs](https://apito.io/docs)
+- **Documentation** - [apito.io/docs](https://apito.io/docs?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
 - **Security** - Report security issues to [security@apito.io](mailto:security@apito.io)
 
 ## Documentation
 
-For documentation, visit [apito.io/docs](https://apito.io/docs).
+For documentation, visit [apito.io/docs](https://apito.io/docs?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs).
 
-- [Quick start](https://apito.io/docs/quick-start/)
-- [Plugins](https://apito.io/docs/developing-plugins/first-plugin/)
-- [Databases](https://apito.io/docs/platform/database-design/)
-- [Authentication](https://apito.io/docs/platform/auth/)
-- [GraphQL](https://apito.io/docs)
-- [Functions](https://apito.io/docs/platform/functions/)
+- [Quick start](https://apito.io/docs/quick-start/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- [Plugins](https://apito.io/docs/developing-plugins/first-plugin/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- [Databases](https://apito.io/docs/platform/database-design/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- [Authentication](https://apito.io/docs/platform/auth/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- [GraphQL](https://apito.io/docs?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- [Functions](https://apito.io/docs/platform/functions/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
 
 ## License
 
@@ -453,18 +453,18 @@ Licensed under AGPL-3.0. You can use, modify and self-host it. If you run a modi
 
 **Built with Apito**
 
-[![Built with Apito](https://img.shields.io/badge/Built%20with-Apito-FF4081?style=flat&logo=graphql)](https://apito.io)
+[![Built with Apito](https://img.shields.io/badge/Built%20with-Apito-FF4081?style=flat&logo=graphql)](https://apito.io?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-website)
 
 ```markdown
-[![Built with Apito](https://img.shields.io/badge/Built%20with-Apito-FF4081?style=flat&logo=graphql)](https://apito.io)
+[![Built with Apito](https://img.shields.io/badge/Built%20with-Apito-FF4081?style=flat&logo=graphql)](https://apito.io?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-website)
 ```
 
 **Powered by Apito**
 
-[![Powered by Apito](https://img.shields.io/badge/Powered%20by-Apito-FF4081?style=for-the-badge&logo=graphql)](https://apito.io)
+[![Powered by Apito](https://img.shields.io/badge/Powered%20by-Apito-FF4081?style=for-the-badge&logo=graphql)](https://apito.io?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-website)
 
 ```markdown
-[![Powered by Apito](https://img.shields.io/badge/Powered%20by-Apito-FF4081?style=for-the-badge&logo=graphql)](https://apito.io)
+[![Powered by Apito](https://img.shields.io/badge/Powered%20by-Apito-FF4081?style=for-the-badge&logo=graphql)](https://apito.io?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-website)
 ```
 
 ---
@@ -474,7 +474,7 @@ Licensed under AGPL-3.0. You can use, modify and self-host it. If you run a modi
 </p>
 
 <p align="center">
-  <a href="https://apito.io">Website</a> ·
+  <a href="https://apito.io?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-website">Website</a> ·
   <a href="https://www.linkedin.com/company/apito-io">LinkedIn</a> ·
   <a href="https://github.com/apito-io">GitHub</a>
 </p>
