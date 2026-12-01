@@ -7,6 +7,7 @@ import (
 	"log"
 	"os"
 	"os/signal"
+	"path/filepath"
 	"syscall"
 	"time"
 
@@ -33,6 +34,20 @@ func main() {
 	err = cleanenv.ReadEnv(&cfg)
 	if err != nil {
 		panic(fmt.Sprintf("Failed to load configuration: %v", err))
+	}
+	applyOSSHostDefaults(&cfg, os.LookupEnv)
+	keyPath := filepath.Join(ossBrankaDir, ossBrankaFileName)
+	createdKey, loadedKey, err := resolveBrankaKey(&cfg, keyPath)
+	if err != nil {
+		log.Fatal(err)
+	}
+	if createdKey {
+		log.Printf("generated BRANKA_KEY at %s", keyPath)
+	} else if loadedKey {
+		log.Printf("loaded BRANKA_KEY from %s", keyPath)
+	}
+	if err := ensureOSSDirectories(&cfg); err != nil {
+		log.Fatalf("failed to prepare data directories: %v", err)
 	}
 	cfg.DriverFactory = odfactory.NewDefaultFactory()
 	cfg.CacheFactory = odfactory.NewDefaultCacheFactory()
@@ -80,6 +95,7 @@ func main() {
 	//router.PrintAllEchoRoutes(_route)
 
 	fmt.Println("making tcp connection ready for router")
+	fmt.Printf("Apito engine listening on :%s\n", cfg.ServePort)
 
 	// Listen must be called before Ready
 	ln, err := upg.Listen("tcp", fmt.Sprintf("0.0.0.0:%s", cfg.ServePort))
