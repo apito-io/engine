@@ -10,8 +10,6 @@ Apito Engine is a self-hosted GraphQL stack. You run it on infrastructure you co
 
 Licensed under AGPL-3.0. You can use, modify and self-host it. If you run a modified version as a network service, you must publish your changes under AGPL-3.0. A commercial license is available from Apito LLC. Releases v1.8.26 to v1.8.30 remain FSL-1.1-ALv2; see LICENSING.md.
 
-The self-hosted binary is `github.com/apito-io/open_driver/cmd/oss`. It injects the public database, cache, key-value, and in-process realtime factories. `go run` in this module alone does not inject those factories. Plugins and a networked realtime bus are optional and stay out of the default binary.
-
 <p align="center">
   <a href="https://apito.io"><strong>Website</strong></a> ·
   <a href="https://apito.io/docs"><strong>Documentation</strong></a> ·
@@ -38,13 +36,12 @@ The self-hosted binary is `github.com/apito-io/open_driver/cmd/oss`. It injects 
 ## Features
 
 - **GraphQL APIs** - Connect your database and get a GraphQL API. [Docs](https://apito.io/docs)
-- **Plugins** - Extend the engine with Go plugins and process-isolated HashiCorp plugins. [Docs](https://apito.io/docs/developing-plugins/first-plugin/)
-- **Databases** - SQLite, PostgreSQL, MySQL, MariaDB, and MongoDB. DynamoDB, Oracle, and Cassandra are coming soon. [Docs](https://apito.io/docs/platform/database-design/)
-- **Authentication** - JWT auth, role-based access control, API keys, and multi-tenant isolation. [Docs](https://apito.io/docs/platform/auth/)
+- **Plugins** - Extend the engine with Go plugins and HashiCorp plugins. [Docs](https://apito.io/docs/developing-plugins/first-plugin/)
+- **Databases** - SQLite, PostgreSQL, MySQL, MariaDB, and MongoDB. [Docs](https://apito.io/docs/platform/database-design/)
+- **Authentication** - JWT auth, role-based access control, and API keys. [Docs](https://apito.io/docs/platform/auth/)
 - **Subscriptions** - WebSocket GraphQL subscriptions. [Docs](https://apito.io/docs)
 - **Functions** - Function execution inside GraphQL queries and mutations. [Docs](https://apito.io/docs/platform/functions/)
 - **File Storage** - File upload and management. [Docs](https://apito.io/docs/platform/files/)
-- **Multi-tenant SaaS** - Tenant isolation. [Docs](https://apito.io/docs)
 - **📊 Admin Dashboard** - Comprehensive dashboard for schema management, data browsing, and analytics.
 
 ### 🎯 Apito Console
@@ -90,36 +87,35 @@ The console is at http://localhost:4055. The engine API is at http://localhost:5
 
 `apito start` pulls `ghcr.io/apito-io/studio`.
 
-### From Source
+## Advanced: build from source
 
-The public binary is `github.com/apito-io/open_driver/cmd/oss`. `go run` in this module alone does not inject the database, cache, key-value, and realtime factories.
+Requires Go 1.25.4.
 
 ```bash
 git clone https://github.com/apito-io/engine
-git clone https://github.com/apito-io/open_driver
-cd open_driver/cmd/oss
-go mod edit -replace github.com/apito-io/engine=/path/to/engine
-go mod tidy
+cd engine
 go run .
 ```
 
-### Pre-built binaries
+The engine listens on http://localhost:5051. `GET /health` returns `{"status":"ok"}`.
 
-Linux release assets are `apito-engine-linux-amd64` and `apito-engine-linux-arm64` on [GitHub Releases](https://github.com/apito-io/engine/releases).
+The first run writes a 32-byte key to `.apito/branka.key` and later runs reuse it. Do not commit that file. If `BRANKA_KEY` is set and is not 32 bytes, the process exits with `BRANKA_KEY must be exactly 32 bytes`. Use another port by setting `SERVE_PORT`. Leave port 5050 for an existing local engine.
+
+The first boot prints the admin email and a generated password. Save the password. This README does not include one.
 
 ## How it works
 
-open-core is a GraphQL-first stack that combines proven open-source technologies with a plugin architecture. It is designed to be extended through plugins while keeping performance and security in focus.
+Apito Engine is a GraphQL-first stack with a plugin architecture.
 
 ### Architecture
 
-open-core uses a modern, cloud-native layout built for scalability:
+Apito Engine uses a modern, cloud-native layout built for scalability:
 
 ```mermaid
 graph TB
     Client[🌐 Client Applications<br/>Web, Mobile, Desktop]
 
-    subgraph "🔥 Apito open-core"
+    subgraph "🔥 Apito Engine"
         Router[🌐 Echo Router<br/>HTTP/WebSocket Server]
         Auth[🔐 Auth Service<br/>JWT + API Keys]
         GraphQL[🧠 GraphQL layer<br/>Schema + Resolvers]
@@ -128,7 +124,7 @@ graph TB
 
         subgraph "🔌 Plugin System"
             GoPlugins[⚡ Go Plugins<br/>High Performance<br/>.so files]
-            HCPlugins[🛡️ HashiCorp Plugins<br/>Process Isolated<br/>Cross-language]
+            HCPlugins[🛡️ HashiCorp Plugins<br/>Separate process<br/>Cross-language]
         end
 
         subgraph "🗄️ Database Layer"
@@ -152,7 +148,7 @@ graph TB
         CDN[🌍 CDN<br/>Static Assets]
     end
 
-    %% Client to open-core
+    %% Client to Apito Engine
     Client --> Router
 
     %% Router routing
@@ -238,9 +234,9 @@ func (p *UploadPlugin) ExecuteFunction(params map[string]interface{}) (interface
 }
 ```
 
-#### HashiCorp Plugins (Security & Isolation)
+#### HashiCorp Plugins
 
-- **Process Isolation** - Plugins run in separate processes for security
+- **Separate process** - Plugins run in a separate process
 - **Crash Recovery** - Automatic restart on plugin failures
 - **Language Agnostic** - Support for Go, JavaScript, Python, and more
 
@@ -396,70 +392,6 @@ SENTRY_DSN=your-sentry-dsn
 ```
 
 ## Development
-
-### Prerequisites
-
-- Go 1.22 or higher
-- Database (MongoDB, PostgreSQL, or MySQL)
-- Redis (optional, for caching)
-
-### MongoDB Setup & Troubleshooting
-
-**Common Authentication Issues:**
-
-If you get `auth error: sasl conversation error: unable to authenticate using mechanism "SCRAM-SHA-1"`, try:
-
-1. **Check Username/Password**: Ensure credentials are correct
-2. **Use admin database**: Most MongoDB users are created in the `admin` database
-3. **Create user properly**:
-
-   ```javascript
-   // Connect to MongoDB shell
-   mongo
-
-   // Switch to admin database
-   use admin
-
-   // Create user with proper roles
-   db.createUser({
-     user: "admin",
-     pwd: "password",
-     roles: [
-       { role: "userAdminAnyDatabase", db: "admin" },
-       { role: "readWriteAnyDatabase", db: "admin" }
-     ]
-   })
-   ```
-
-4. **For MongoDB Atlas**: Use the connection string provided in Atlas dashboard
-5. **For local MongoDB**: Ensure authentication is enabled in `mongod.conf`:
-   ```yaml
-   security:
-     authorization: enabled
-   ```
-
-### Building from Source
-
-```bash
-# Clone the repository
-git clone https://github.com/apito-io/engine
-cd engine/open-core
-
-# Install dependencies
-go mod tidy
-
-# Generate RSA keys for JWT
-make keys
-
-# Build the project
-make build
-
-# Run tests
-make test
-
-# Start development server
-make dev
-```
 
 ### Plugin Development
 
