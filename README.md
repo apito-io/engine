@@ -83,6 +83,8 @@ curl -fsSL https://get.apito.io/install.sh | bash
 apito start
 ```
 
+The install script, after a successful install, sends one `cli_install` event to telemetry.apito.io. The event carries the OS, CPU architecture and CLI version, plus a random ID that is generated fresh on every install. It does not send a hostname, an IP, a path or a username. The event is skipped when `DO_NOT_TRACK=1` or `APITO_TELEMETRY=0` is set, and when the script detects CI (`CI`, `GITHUB_ACTIONS` or `GITLAB_CI`). The CLI has a separate telemetry setting in `~/.apito/telemetry.json`. The first `apito start` asks whether to send anonymous CLI usage to Apito. This install event is not the only telemetry.
+
 The console is at http://localhost:4055. The engine API is at http://localhost:5055.
 
 `apito start` pulls `ghcr.io/apito-io/studio`.
