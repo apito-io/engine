@@ -162,7 +162,7 @@ func TestOpenEditionHidesProTools(t *testing.T) {
 	}
 	// Direct list through a minted access record is covered by the handler tool list.
 	h := &Handler{opt: Options{Edition: "open"}}
-	raw, _ := json.Marshal(h.toolList())
+	raw, _ := json.Marshal(h.toolList(AccessRecord{AllowWrite: true}))
 	if strings.Contains(string(raw), "search_tenants") || strings.Contains(string(raw), "get_log_store_health") {
 		t.Fatalf("open edition listed pro tools: %s", raw)
 	}
@@ -254,6 +254,44 @@ type auditFunc func(AuditEvent)
 
 func (f auditFunc) Record(_ context.Context, event AuditEvent) {
 	f(event)
+}
+
+func TestAssistantPresetToolsListHasNoWriteTools(t *testing.T) {
+	h := &Handler{opt: Options{Edition: "open"}}
+	listed := h.toolList(AccessRecord{})
+	raw, _ := json.Marshal(listed)
+	if strings.Contains(string(raw), "create_model") || strings.Contains(string(raw), "delete_model") {
+		t.Fatalf("assistant list includes write tools: %s", raw)
+	}
+	if !strings.Contains(string(raw), "get_data") {
+		t.Fatal("assistant list dropped get_data")
+	}
+	advanced := h.toolList(AccessRecord{AllowWrite: true})
+	advancedRaw, _ := json.Marshal(advanced)
+	if !strings.Contains(string(advancedRaw), "create_model") {
+		t.Fatal("write grant hid create_model")
+	}
+	tool, ok := findTool("create_model")
+	if !ok {
+		t.Fatal("create_model missing")
+	}
+	if err := h.enforce(tool, map[string]any{}); err == nil {
+		t.Fatal("calling a write tool without a lease was allowed")
+	}
+}
+
+func TestGetDataMissingDocumentIsToolError(t *testing.T) {
+	if !graphqlDataNull([]byte(`{"data":{"getSingleData":null}}`), "getSingleData") {
+		t.Fatal("null document was not detected")
+	}
+	if graphqlDataNull([]byte(`{"data":{"getSingleData":{"id":"doc-1"}}}`), "getSingleData") {
+		t.Fatal("a real document was treated as missing")
+	}
+	msg := toolIsError(1, "document not found: task/does-not-exist")
+	raw, _ := json.Marshal(msg.Result)
+	if !strings.Contains(string(raw), `"isError":true`) || !strings.Contains(string(raw), "document not found: task/does-not-exist") {
+		t.Fatalf("tool error = %s", raw)
+	}
 }
 
 func postJSON(t *testing.T, e *echo.Echo, path, body, token string) *httptest.ResponseRecorder {

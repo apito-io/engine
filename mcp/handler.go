@@ -17,6 +17,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/apito-io/engine/authz"
 	"github.com/apito-io/engine/models"
 	"github.com/labstack/echo/v4"
 )
@@ -326,7 +327,8 @@ func (h *Handler) approve(c echo.Context) error {
 		Method: rec.Method, Resource: rec.Resource, UserID: userID, InternalToken: raw,
 		ProjectMode: body.ProjectGrantMode, ProjectIDs: body.ProjectIDs,
 		TenantMode: body.TenantGrantMode, TenantIDs: body.TenantIDs,
-		ExpiresAt: h.now().Add(codeTTL),
+		AllowWrite: presetAllowsWrite(req.Preset, req.Capabilities),
+		ExpiresAt:  h.now().Add(codeTTL),
 	}); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"message": "could not store authorization code"})
 	}
@@ -388,7 +390,7 @@ func (h *Handler) authorizationCode(c echo.Context) error {
 	if !verifyS256(verifier, rec.Challenge) {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 	}
-	return h.issue(c, rec.ClientID, rec.Resource, rec.UserID, rec.InternalToken)
+	return h.issue(c, rec.ClientID, rec.Resource, rec.UserID, rec.InternalToken, rec.AllowWrite)
 }
 
 func (h *Handler) refresh(c echo.Context) error {
@@ -401,7 +403,7 @@ func (h *Handler) refresh(c echo.Context) error {
 	if !ok || rec.ClientID != formValue(c, "client_id") || rec.Resource != resource {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_grant"})
 	}
-	return h.issue(c, rec.ClientID, rec.Resource, rec.UserID, rec.InternalToken)
+	return h.issue(c, rec.ClientID, rec.Resource, rec.UserID, rec.InternalToken, rec.AllowWrite)
 }
 
 func (h *Handler) exchange(c echo.Context) error {
@@ -417,21 +419,21 @@ func (h *Handler) exchange(c echo.Context) error {
 	if err != nil || resource != h.resource(c) {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_target"})
 	}
-	return h.issue(c, "apito-cli", resource, "", subject)
+	return h.issue(c, "apito-cli", resource, "", subject, false)
 }
 
-func (h *Handler) issue(c echo.Context, clientID, resource, userID, internal string) error {
+func (h *Handler) issue(c echo.Context, clientID, resource, userID, internal string, allowWrite bool) error {
 	access := "mct_" + randomToken(32)
 	refresh := "mcr_" + randomToken(32)
 	if err := h.store.SaveAccess(access, AccessRecord{
 		ClientID: clientID, Resource: resource, UserID: userID, InternalToken: internal,
-		Scope: ScopeMCP, ExpiresAt: h.now().Add(accessTTL),
+		Scope: ScopeMCP, AllowWrite: allowWrite, ExpiresAt: h.now().Add(accessTTL),
 	}); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "server_error"})
 	}
 	if err := h.store.SaveRefresh(refresh, RefreshRecord{
 		ClientID: clientID, Resource: resource, UserID: userID, InternalToken: internal,
-		Scope: ScopeMCP, ExpiresAt: h.now().Add(refreshTTL),
+		Scope: ScopeMCP, AllowWrite: allowWrite, ExpiresAt: h.now().Add(refreshTTL),
 	}); err != nil {
 		return c.JSON(http.StatusInternalServerError, map[string]string{"error": "server_error"})
 	}
@@ -506,7 +508,7 @@ func (h *Handler) mcp(c echo.Context) error {
 		}
 		return h.writeRPC(c, result(req.ID, map[string]any{}))
 	case "tools/list":
-		return h.writeRPC(c, result(req.ID, map[string]any{"tools": h.toolList()}))
+		return h.writeRPC(c, result(req.ID, map[string]any{"tools": h.toolList(access)}))
 	case "tools/call":
 		return h.writeRPC(c, h.call(c, req, access))
 	default:
@@ -514,11 +516,14 @@ func (h *Handler) mcp(c echo.Context) error {
 	}
 }
 
-func (h *Handler) toolList() []map[string]any {
+func (h *Handler) toolList(access AccessRecord) []map[string]any {
 	edition := h.opt.Edition
 	out := []map[string]any{}
 	for _, tool := range Catalog() {
 		if edition == "open" && tool.ProOnly {
+			continue
+		}
+		if !access.AllowWrite && (tool.Access == accessWrite || tool.Access == accessDestructive) {
 			continue
 		}
 		out = append(out, map[string]any{
@@ -594,6 +599,11 @@ func (h *Handler) call(c echo.Context, req jsonRPC, access AccessRecord) jsonRPC
 	h.audit(c.Request().Context(), audit)
 	if err != nil {
 		return toolError(req.ID, err)
+	}
+	if params.Name == "get_data" && graphqlDataNull(raw, "getSingleData") {
+		model, _ := args["model"].(string)
+		id, _ := args["_id"].(string)
+		return toolIsError(req.ID, fmt.Sprintf("document not found: %s/%s", model, id))
 	}
 	return toolText(req.ID, string(raw))
 }
@@ -840,6 +850,37 @@ func toolText(id any, text string) jsonRPC {
 
 func toolError(id any, err error) jsonRPC {
 	return jsonRPC{ID: id, Error: &rpcError{Code: -32000, Message: err.Error()}}
+}
+
+func toolIsError(id any, message string) jsonRPC {
+	return result(id, map[string]any{
+		"content": []map[string]string{{"type": "text", "text": message}},
+		"isError": true,
+	})
+}
+
+func graphqlDataNull(raw []byte, field string) bool {
+	var body struct {
+		Data map[string]json.RawMessage `json:"data"`
+	}
+	if err := json.Unmarshal(raw, &body); err != nil || body.Data == nil {
+		return false
+	}
+	node, ok := body.Data[field]
+	return ok && string(node) == "null"
+}
+
+func presetAllowsWrite(preset string, caps []string) bool {
+	resolved, err := authz.ResolvePreset(preset, caps)
+	if err != nil {
+		return false
+	}
+	for _, cap := range resolved {
+		if strings.HasSuffix(cap, ".write") || strings.HasSuffix(cap, ".delete") || strings.HasSuffix(cap, ".publish") || strings.HasSuffix(cap, ".deploy") {
+			return true
+		}
+	}
+	return false
 }
 
 func findTool(name string) (Tool, bool) {

@@ -59,6 +59,7 @@ type CodeRecord struct {
 	ProjectIDs    []string            `json:"project_ids"`
 	TenantMode    string              `json:"tenant_mode"`
 	TenantIDs     map[string][]string `json:"tenant_ids"`
+	AllowWrite    bool                `json:"allow_write"`
 	ExpiresAt     time.Time           `json:"expires_at"`
 	Used          bool                `json:"used"`
 }
@@ -70,6 +71,7 @@ type AccessRecord struct {
 	UserID        string    `json:"user_id"`
 	InternalToken string    `json:"internal_token,omitempty"`
 	Scope         string    `json:"scope"`
+	AllowWrite    bool      `json:"allow_write"`
 	ExpiresAt     time.Time `json:"expires_at"`
 	RefreshHash   string    `json:"refresh_hash,omitempty"`
 }
@@ -81,6 +83,7 @@ type RefreshRecord struct {
 	UserID        string    `json:"user_id"`
 	InternalToken string    `json:"internal_token,omitempty"`
 	Scope         string    `json:"scope"`
+	AllowWrite    bool      `json:"allow_write"`
 	ExpiresAt     time.Time `json:"expires_at"`
 	Used          bool      `json:"used"`
 }
