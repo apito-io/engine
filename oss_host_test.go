@@ -13,21 +13,43 @@ func TestApplyOSSHostDefaults(t *testing.T) {
 	cfg := models.Config{
 		ServePort:            "5050",
 		SystemDatabaseEngine: "coredb",
+		DefaultDatabaseDir:   "~/.apito/db",
 		RealtimeEngine:       "nats",
 	}
 	applyOSSHostDefaults(&cfg, func(string) (string, bool) { return "", false })
-	if cfg.ServePort != "5051" || cfg.SystemDatabaseEngine != "sqlite" || cfg.RealtimeEngine != "memory" {
-		t.Fatalf("defaults = port %s db %s rt %s", cfg.ServePort, cfg.SystemDatabaseEngine, cfg.RealtimeEngine)
+	if cfg.ServePort != "5051" || cfg.SystemDatabaseEngine != "sqlite" || cfg.DefaultDatabaseDir != "./db" || cfg.RealtimeEngine != "memory" {
+		t.Fatalf("defaults = port %s db %s dir %s rt %s", cfg.ServePort, cfg.SystemDatabaseEngine, cfg.DefaultDatabaseDir, cfg.RealtimeEngine)
 	}
 
-	cfg = models.Config{ServePort: "5055", SystemDatabaseEngine: "sqlite", RealtimeEngine: "memory"}
-	env := map[string]string{"SERVE_PORT": "5055", "SYSTEM_DB_ENGINE": "sqlite", "REALTIME_ENGINE": "memory"}
+	cfg = models.Config{ServePort: "5055", SystemDatabaseEngine: "sqlite", DefaultDatabaseDir: "/data", RealtimeEngine: "memory"}
+	env := map[string]string{"SERVE_PORT": "5055", "SYSTEM_DB_ENGINE": "sqlite", "DEFAULT_DATABASE_DIR": "/data", "REALTIME_ENGINE": "memory"}
 	applyOSSHostDefaults(&cfg, func(k string) (string, bool) {
 		v, ok := env[k]
 		return v, ok
 	})
-	if cfg.ServePort != "5055" || cfg.RealtimeEngine != "memory" {
-		t.Fatalf("explicit env overwritten: %+v", cfg.ServePort)
+	if cfg.ServePort != "5055" || cfg.DefaultDatabaseDir != "/data" || cfg.RealtimeEngine != "memory" {
+		t.Fatalf("explicit env overwritten: port=%s dir=%s", cfg.ServePort, cfg.DefaultDatabaseDir)
+	}
+}
+
+func TestCombinedOSSLookup_RespectsDotEnv(t *testing.T) {
+	dir := t.TempDir()
+	envPath := filepath.Join(dir, ".env")
+	if err := os.WriteFile(envPath, []byte("SERVE_PORT=5055\nDEFAULT_DATABASE_DIR=\"/data\"\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg := models.Config{
+		ServePort:            "5055",
+		SystemDatabaseEngine: "coredb",
+		DefaultDatabaseDir:   "/data",
+		RealtimeEngine:       "nats",
+	}
+	applyOSSHostDefaults(&cfg, combinedOSSLookup(envPath, func(string) (string, bool) { return "", false }))
+	if cfg.ServePort != "5055" || cfg.DefaultDatabaseDir != "/data" {
+		t.Fatalf("dotenv overridden: port=%s dir=%s", cfg.ServePort, cfg.DefaultDatabaseDir)
+	}
+	if cfg.SystemDatabaseEngine != "sqlite" || cfg.RealtimeEngine != "memory" {
+		t.Fatalf("unset keys not defaulted: db=%s rt=%s", cfg.SystemDatabaseEngine, cfg.RealtimeEngine)
 	}
 }
 

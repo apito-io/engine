@@ -333,13 +333,18 @@ func (a *AuthController) ListAdministrableProjects(c echo.Context) error {
 		Role string `json:"role"`
 	}
 	var out []projectBrief
+	seen := make(map[string]bool, len(rows))
 	for _, row := range rows {
 		if row == nil || row.Project == nil {
+			continue
+		}
+		if seen[row.Project.ID] {
 			continue
 		}
 		if !services.IsAdministrableRole(row.Role) {
 			continue
 		}
+		seen[row.Project.ID] = true
 		out = append(out, projectBrief{ID: row.Project.ID, Name: row.Project.Name, Role: row.Role})
 	}
 	return c.JSON(http.StatusOK, map[string]interface{}{

@@ -178,8 +178,8 @@ require (
 )
 
 require (
-	github.com/apito-io/open_driver v0.0.0
+	github.com/apito-io/open_driver v1.0.36
 	github.com/tetratelabs/wazero v1.9.0
 )
 
-replace github.com/apito-io/open_driver => ../open_driver
+//replace github.com/apito-io/open_driver => ../open_driver

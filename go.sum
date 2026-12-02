@@ -26,6 +26,8 @@ github.com/apito-io/apitoBolt v0.1.2 h1:v4sxgk7LBrUlieuqbFali/e/suhlj4BI+Xl6ouFW
 github.com/apito-io/apitoBolt v0.1.2/go.mod h1:gooalUoAOPTp0N7ZqOFuOGz3NGnNFRRXAGONZagEEso=
 github.com/apito-io/oas v1.2.3 h1:U0JCqcFVoe3buXjh5cST/JDpCw1IySCxJ/sbLVxdDMQ=
 github.com/apito-io/oas v1.2.3/go.mod h1:YAoGfhstfqYfpW8P76FnJ5Kq0hmeOhxAUNbEBtK6xqM=
+github.com/apito-io/open_driver v1.0.36 h1:NLxatcB6wdeSZPVb9z/t3Oqz/qY+2zNH9D6YYtwZfjA=
+github.com/apito-io/open_driver v1.0.36/go.mod h1:X2AtwRiPLH7qOzp76eDm7UWiIjGXkw/qfu9NbniEelY=
 github.com/apito-io/types v0.1.4 h1:r5/14TDzE1QbxxwHbrhpTgACi+kgbnCzjyR4Gr5NYus=
 github.com/apito-io/types v0.1.4/go.mod h1:TAnE7yO/HsbzpILY2d+ZXgWQ3HY9p4bwz3Pppf9aHCg=
 github.com/apito-io/wsgraphql v1.5.4 h1:jYVwcnUfTzES8umWp57OpdpSdN4zPDFnjXbV7OgUeFI=

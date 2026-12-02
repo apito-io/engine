@@ -127,8 +127,7 @@ func findModelNames(modelNames map[string]bool, selectionSet ast.SelectionSet, f
 			}
 
 			// Always check nested selections, even for root-level fields
-			nestedModels := findModelNames(modelNames, _selection.SelectionSet, foundModelNames)
-			foundModelNames = append(foundModelNames, nestedModels...)
+			foundModelNames = findModelNames(modelNames, _selection.SelectionSet, foundModelNames)
 		}
 	}
 

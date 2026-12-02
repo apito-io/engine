@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bufio"
 	"crypto/rand"
 	"encoding/base64"
 	"errors"
@@ -16,9 +17,54 @@ import (
 
 const (
 	ossDefaultPort    = "5051"
+	ossDefaultDataDir = "./db"
 	ossBrankaDir      = ".apito"
 	ossBrankaFileName = "branka.key"
 )
+
+func combinedOSSLookup(envFile string, lookupEnv func(string) (string, bool)) func(string) (string, bool) {
+	fileVars := readDotEnvMap(envFile)
+	return func(key string) (string, bool) {
+		if v, ok := lookupEnv(key); ok {
+			return v, true
+		}
+		if v, ok := fileVars[key]; ok {
+			return v, true
+		}
+		return "", false
+	}
+}
+
+func readDotEnvMap(path string) map[string]string {
+	out := map[string]string{}
+	f, err := os.Open(path)
+	if err != nil {
+		return out
+	}
+	defer f.Close()
+
+	scanner := bufio.NewScanner(f)
+	for scanner.Scan() {
+		line := strings.TrimSpace(scanner.Text())
+		if line == "" || strings.HasPrefix(line, "#") {
+			continue
+		}
+		line = strings.TrimPrefix(line, "export ")
+		eq := strings.IndexByte(line, '=')
+		if eq <= 0 {
+			continue
+		}
+		key := strings.TrimSpace(line[:eq])
+		val := strings.TrimSpace(line[eq+1:])
+		if len(val) >= 2 && ((val[0] == '"' && val[len(val)-1] == '"') || (val[0] == '\'' && val[len(val)-1] == '\'')) {
+			val = val[1 : len(val)-1]
+		}
+		if key != "" {
+			out[key] = val
+		}
+	}
+	return out
+}
 
 // applyOSSHostDefaults adjusts only the public engine binary. The private
 // engine, Cloud, and Studio keep the values in their own env files.
@@ -31,6 +77,9 @@ func applyOSSHostDefaults(cfg *models.Config, lookupEnv func(string) (string, bo
 	}
 	if envSys, ok := lookupEnv("SYSTEM_DB_ENGINE"); !ok || strings.TrimSpace(envSys) == "" {
 		cfg.SystemDatabaseEngine = _const.SQLiteDriver
+	}
+	if envDir, ok := lookupEnv("DEFAULT_DATABASE_DIR"); !ok || strings.TrimSpace(envDir) == "" {
+		cfg.DefaultDatabaseDir = ossDefaultDataDir
 	}
 	envRT, rtOK := lookupEnv("REALTIME_ENGINE")
 	if !rtOK || strings.TrimSpace(envRT) == "" {

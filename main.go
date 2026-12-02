@@ -35,7 +35,7 @@ func main() {
 	if err != nil {
 		panic(fmt.Sprintf("Failed to load configuration: %v", err))
 	}
-	applyOSSHostDefaults(&cfg, os.LookupEnv)
+	applyOSSHostDefaults(&cfg, combinedOSSLookup(".env", os.LookupEnv))
 	keyPath := filepath.Join(ossBrankaDir, ossBrankaFileName)
 	createdKey, loadedKey, err := resolveBrankaKey(&cfg, keyPath)
 	if err != nil {
