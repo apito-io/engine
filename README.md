@@ -204,7 +204,7 @@ graph TB
 
 - **🧠 GraphQL layer** - Built with [`graphql-go/graphql`](https://github.com/graphql-go/graphql) for dynamic schema generation and high-performance query execution
 - **🌐 Echo Router** - High-performance HTTP router with middleware for REST endpoints and GraphQL over HTTP
-- **🔌 Plugin System** - Dual architecture supporting both Go built-in plugins (`.so` files) and HashiCorp process-isolated plugins
+- **🔌 Plugin System** - Dual architecture supporting both Go built-in plugins (`.so` files) and HashiCorp plugins that run in a separate process
 - **Database drivers** - SQLite, PostgreSQL, MySQL, MariaDB, and MongoDB, with connection pooling and transactions
 - **🔐 Auth Service** - JWT-based authentication with RSA signing, API keys, and session management
 - **⚡ Real-time layer** - WebSocket-based subscriptions for live data updates
