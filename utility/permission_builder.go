@@ -36,16 +36,21 @@ func allAPIPermission() *models.APIPermission {
 	}
 }
 
-// LookupAPIPermission returns role permissions for a model id (canonical snake or legacy camel key).
+// LookupAPIPermission returns role permissions for a model id (canonical snake, legacy camel, or "*" wildcard).
 func LookupAPIPermission(role *models.Role, modelName string) (*models.APIPermission, bool) {
 	if role == nil || role.APIPermissions == nil {
 		return nil, false
 	}
-	if ap, ok := role.APIPermissions[modelName]; ok {
+	if ap, ok := role.APIPermissions[modelName]; ok && ap != nil {
 		return ap, true
 	}
-	if ap, ok := role.APIPermissions[CamelFromAny(modelName)]; ok {
+	if ap, ok := role.APIPermissions[CamelFromAny(modelName)]; ok && ap != nil {
 		return ap, true
+	}
+	if modelName != "*" {
+		if ap, ok := role.APIPermissions["*"]; ok && ap != nil {
+			return ap, true
+		}
 	}
 	return nil, false
 }
@@ -406,6 +411,9 @@ func LookupPlanAPIPermission(plan *models.Plan, modelName string) (*models.APIPe
 	if ap, ok := plan.APIPermissions["*"]; ok && ap != nil {
 		return ap, true
 	}
+	if ap, ok := plan.APIPermissions[`"*"`]; ok && ap != nil {
+		return ap, true
+	}
 	return nil, false
 }
 
@@ -502,23 +510,40 @@ func coalesceAP(ap *models.APIPermission) *models.APIPermission {
 
 // IntersectRoleWithPlan clones the role and clamps it under the plan ceiling.
 // Clears IsAdmin so RoleBypassesDataACL no longer wins for tenant app users.
-// Nil plan returns a clone with IsAdmin cleared still? No — nil plan means no ceiling (permissive).
+// Nil plan returns a clone without clamping (permissive).
 // Plan with empty api_permissions is treated as fully permissive (seeded "*" style).
-func IntersectRoleWithPlan(role *models.Role, plan *models.Plan) *models.Role {
+// Optional projectModels expands wildcard/admin roles across all project models so
+// public schema building and myEffectivePermissions retain explicit per-model scopes
+// even when the plan only specifies "*".
+func IntersectRoleWithPlan(role *models.Role, plan *models.Plan, projectModels ...string) *models.Role {
 	if role == nil {
 		return nil
 	}
 	if plan == nil {
 		return CloneRoleKeepingIdentity(role)
 	}
+	roleBypasses := RoleBypassesDataACL(role)
+	var roleWildcardAP *models.APIPermission
+	if roleBypasses {
+		roleWildcardAP = allAPIPermission()
+	} else if role.APIPermissions != nil {
+		if ap, ok := role.APIPermissions["*"]; ok && ap != nil {
+			roleWildcardAP = ap
+		}
+	}
+
 	out := CloneRoleKeepingIdentity(role)
 	// Plan present → clamp admin bypass so tenant admins cannot escape the ceiling.
 	out.IsAdmin = false
 	out.PlanClamped = true
 
-	out.LogicExecutions = IntersectLogicExecutions(role.LogicExecutions, plan.LogicExecutions)
+	roleLogic := role.LogicExecutions
+	if roleBypasses && len(roleLogic) == 0 {
+		roleLogic = []string{"*"}
+	}
+	out.LogicExecutions = IntersectLogicExecutions(roleLogic, plan.LogicExecutions)
 
-	// Build model key union from role + plan (excluding wildcard).
+	// Build model key union from role + plan (and projectModels for wildcard/admin roles).
 	modelsSet := make(map[string]struct{})
 	if role.APIPermissions != nil {
 		for k := range role.APIPermissions {
@@ -534,6 +559,14 @@ func IntersectRoleWithPlan(role *models.Role, plan *models.Plan) *models.Role {
 			}
 		}
 	}
+	if roleWildcardAP != nil {
+		for _, m := range projectModels {
+			m = strings.TrimSpace(m)
+			if m != "" && m != "*" {
+				modelsSet[m] = struct{}{}
+			}
+		}
+	}
 
 	out.APIPermissions = make(map[string]*models.APIPermission, len(modelsSet)+1)
 	for modelName := range modelsSet {
@@ -542,7 +575,7 @@ func IntersectRoleWithPlan(role *models.Role, plan *models.Plan) *models.Role {
 		// model from the public GraphQL schema. Treat pre-clamp admin as full
 		// role CRUD so the plan remains a ceiling, not a wipe.
 		var roleAP *models.APIPermission
-		if role.IsAdmin {
+		if roleBypasses {
 			roleAP = allAPIPermission()
 		} else {
 			roleAP, _ = LookupAPIPermission(role, modelName)
@@ -557,6 +590,14 @@ func IntersectRoleWithPlan(role *models.Role, plan *models.Plan) *models.Role {
 		}
 		intersected, _ := IntersectAPIPermission(roleAP, planAP)
 		out.APIPermissions[modelName] = intersected
+	}
+	if roleWildcardAP != nil {
+		planWildcard, ok := LookupPlanAPIPermission(plan, "*")
+		if !ok || planWildcard == nil {
+			planWildcard = allAPIPermission()
+		}
+		outWildcard, _ := IntersectAPIPermission(roleWildcardAP, planWildcard)
+		out.APIPermissions["*"] = outWildcard
 	}
 	return out
 }
@@ -665,6 +706,11 @@ func ParsePlanQuota(plan *models.Plan, key string) (ParsedQuota, error) {
 		return ParsedQuota{Window: QuotaWindowUnlimited}, nil
 	}
 	raw, ok := plan.Quotas[key]
+	if !ok {
+		if quoted, qok := plan.Quotas[`"`+key+`"`]; qok {
+			raw, ok = quoted, true
+		}
+	}
 	if !ok {
 		return ParsedQuota{Window: QuotaWindowUnlimited}, nil
 	}
@@ -779,10 +825,16 @@ func ComputeReadGraceByModel(role *models.Role, plan *models.Plan) map[string]bo
 			}
 		}
 	}
+	roleBypasses := RoleBypassesDataACL(role)
 	for modelName := range modelsSet {
-		roleAP, _ := LookupAPIPermission(role, modelName)
-		if roleAP == nil {
-			roleAP = noneAPIPermission()
+		var roleAP *models.APIPermission
+		if roleBypasses {
+			roleAP = allAPIPermission()
+		} else {
+			roleAP, _ = LookupAPIPermission(role, modelName)
+			if roleAP == nil {
+				roleAP = noneAPIPermission()
+			}
 		}
 		planAP, ok := LookupPlanAPIPermission(plan, modelName)
 		if !ok || planAP == nil {

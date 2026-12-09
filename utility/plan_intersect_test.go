@@ -86,6 +86,80 @@ func TestIntersectRoleWithPlanAdminEmptyPermsUsesPlanCeiling(t *testing.T) {
 	}
 }
 
+func TestIntersectRoleWithPlanWildcardPlanExpandsProjectModelsForAdmin(t *testing.T) {
+	role := &models.Role{ID: "admin", IsAdmin: true}
+	plan := &models.Plan{
+		ID: "ultra",
+		APIPermissions: map[string]*models.APIPermission{
+			"*":        {Read: "all", Create: "all", Update: "all", Delete: "all"},
+			"employee": {Read: "all", Create: "none", Update: "none", Delete: "none"},
+		},
+	}
+	out := IntersectRoleWithPlan(role, plan, "supplier", "order", "employee")
+	if out.IsAdmin || !out.PlanClamped {
+		t.Fatalf("expected clamped non-admin role, got IsAdmin=%v PlanClamped=%v", out.IsAdmin, out.PlanClamped)
+	}
+	if perm := EffectivePermission(out, "supplier"); perm.Read != "all" || perm.Create != "all" || perm.Delete != "all" {
+		t.Fatalf("supplier permission under wildcard plan = %#v, want all", perm)
+	}
+	if perm := EffectivePermission(out, "order"); perm.Read != "all" || perm.Delete != "all" {
+		t.Fatalf("order permission under wildcard plan = %#v, want all", perm)
+	}
+	if perm := EffectivePermission(out, "employee"); perm.Read != "all" || perm.Create != "none" || perm.Delete != "none" {
+		t.Fatalf("employee override = %#v, want read=all/mutations=none", perm)
+	}
+	// Explicit keys must exist on out.APIPermissions for myEffectivePermissions / Casbin SDK.
+	if out.APIPermissions["supplier"] == nil || out.APIPermissions["order"] == nil {
+		t.Fatalf("expected explicit project model keys on clamped admin role, got %#v", out.APIPermissions)
+	}
+	if !ArrayContains(out.LogicExecutions, "*") {
+		t.Fatalf("expected clamped admin to retain wildcard LogicExecutions under permissive plan, got %v", out.LogicExecutions)
+	}
+	// Without projectModels passed, LookupAPIPermission still falls back to "*" for clamped admin.
+	outNoModels := IntersectRoleWithPlan(role, plan)
+	if perm := EffectivePermission(outNoModels, "supplier"); perm.Read != "all" || perm.Delete != "all" {
+		t.Fatalf("wildcard fallback without projectModels = %#v, want all", perm)
+	}
+	// Plan with explicit logic list clamps admin logic to that list.
+	restrictedPlan := &models.Plan{ID: "basic", LogicExecutions: []string{"export_pdf"}}
+	outRestricted := IntersectRoleWithPlan(role, restrictedPlan)
+	if len(outRestricted.LogicExecutions) != 1 || outRestricted.LogicExecutions[0] != "export_pdf" {
+		t.Fatalf("expected plan logic allowlist for clamped admin, got %v", outRestricted.LogicExecutions)
+	}
+}
+
+func TestIntersectRoleWithPlanNonAdminDoesNotGainWildcard(t *testing.T) {
+	role := &models.Role{
+		ID: "manager",
+		APIPermissions: map[string]*models.APIPermission{
+			"order": {Read: "all", Create: "all", Update: "all", Delete: "none"},
+		},
+	}
+	plan := &models.Plan{
+		ID: "ultra",
+		APIPermissions: map[string]*models.APIPermission{
+			"*": {Read: "all", Create: "all", Update: "all", Delete: "all"},
+		},
+	}
+	out := IntersectRoleWithPlan(role, plan, "supplier", "order")
+	if perm := EffectivePermission(out, "supplier"); perm.Read != "none" || perm.Create != "none" {
+		t.Fatalf("non-admin must not gain access to unlisted model supplier: %#v", perm)
+	}
+	if perm := EffectivePermission(out, "order"); perm.Read != "all" || perm.Delete != "none" {
+		t.Fatalf("manager order permission = %#v", perm)
+	}
+}
+
+func TestParsePlanQuotaAcceptsQuotedFallbackKey(t *testing.T) {
+	plan := &models.Plan{Quotas: map[string]models.QuotaValue{`"max_records.order"`: "500"}}
+	if err := CheckPlanRecordsQuota(plan, "order", 499); err != nil {
+		t.Fatalf("under limit should pass: %v", err)
+	}
+	if err := CheckPlanRecordsQuota(plan, "order", 500); err == nil {
+		t.Fatal("at limit should block")
+	}
+}
+
 func TestIntersectRoleWithPlanNilIsPassthroughClone(t *testing.T) {
 	role := &models.Role{ID: "teacher", IsAdmin: false, IsProjectUser: true}
 	out := IntersectRoleWithPlan(role, nil)

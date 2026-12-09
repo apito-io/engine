@@ -895,7 +895,7 @@ func (st *publicSchemaBuildState) mergeFunctionAndPluginFields() (*models.Applic
 				continue
 			}
 
-			if utility.ArrayContains(schemaRole.LogicExecutions, fn.Name) || schemaRole.IsAdmin {
+			if utility.ArrayContains(schemaRole.LogicExecutions, fn.Name) || utility.ArrayContains(schemaRole.LogicExecutions, "*") || schemaRole.IsAdmin {
 				if fn.Request != nil && fn.Response != nil {
 					var _argType graphql.Input
 					switch fn.Request.Model {

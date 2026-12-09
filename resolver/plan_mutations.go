@@ -15,6 +15,14 @@ import (
 
 var planSlugRe = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
+func normalizePlanMapKey(raw string) string {
+	s := strings.TrimSpace(raw)
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		s = strings.TrimSpace(s[1 : len(s)-1])
+	}
+	return s
+}
+
 func normalizePlanSlug(raw string) (string, error) {
 	slug := strings.ToLower(strings.TrimSpace(raw))
 	slug = strings.ReplaceAll(slug, "-", "_")
@@ -163,6 +171,10 @@ func (s *GraphQLServer) UpsertPlanToProjectResolverFn(p graphql.ResolveParams) (
 	if val, ok := p.Args["api_permissions"].(map[string]interface{}); ok {
 		permissions := make(map[string]*models.APIPermission)
 		for k, vv := range val {
+			k = normalizePlanMapKey(k)
+			if k == "" {
+				return nil, fmt.Errorf("invalid empty api_permissions key")
+			}
 			pm, ok := vv.(map[string]interface{})
 			if !ok {
 				return nil, fmt.Errorf("invalid api_permissions for %s", k)
@@ -179,6 +191,10 @@ func (s *GraphQLServer) UpsertPlanToProjectResolverFn(p graphql.ResolveParams) (
 	if val, ok := p.Args["quotas"].(map[string]interface{}); ok {
 		quotas := make(map[string]models.QuotaValue, len(val))
 		for k, vv := range val {
+			k = normalizePlanMapKey(k)
+			if k == "" {
+				return nil, fmt.Errorf("invalid empty quota key")
+			}
 			allowMonthly := strings.HasPrefix(k, utility.QuotaKeyRecordsPrefix)
 			q, err := utility.QuotaFromArg(vv, allowMonthly)
 			if err != nil {

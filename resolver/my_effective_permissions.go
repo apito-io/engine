@@ -118,7 +118,11 @@ func (s *GraphQLServer) MyEffectivePermissionsResolverFn(p graphql.ResolveParams
 	quotas := map[string]interface{}{}
 	usage := map[string]interface{}{}
 	if plan != nil && plan.Quotas != nil && cache.Param != nil {
-		for k, limit := range plan.Quotas {
+		for rawKey, limit := range plan.Quotas {
+			k := normalizePlanMapKey(rawKey)
+			if k == "" {
+				continue
+			}
 			quotas[k] = limit.AsJSON()
 			if !strings.HasPrefix(k, utility.QuotaKeyRecordsPrefix) {
 				continue

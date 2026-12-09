@@ -167,7 +167,7 @@ func (s *GraphQLServer) ApitoFunctionResolverFn(p graphql.ResolveParams) (interf
 
 	if s.Cfg != nil && s.Cfg.RoleAgnosticSchemaCache && cache.Param != nil && cache.Param.Role != nil {
 		r := cache.Param.Role
-		if !r.IsAdmin && !utility.ArrayContains(r.LogicExecutions, p.Info.FieldName) {
+		if !r.IsAdmin && !utility.ArrayContains(r.LogicExecutions, p.Info.FieldName) && !utility.ArrayContains(r.LogicExecutions, "*") {
 			return nil, errors.New("permission denied: function not allowed for this role")
 		}
 	}

@@ -81,3 +81,62 @@ func TestMyEffectivePermissionsResolverFn_rejectsMissingCache(t *testing.T) {
 		t.Fatal("expected error")
 	}
 }
+
+func TestMyEffectivePermissionsResolverFn_clampedAdminWildcardPlanAndQuotedQuota(t *testing.T) {
+	if got := normalizePlanMapKey(`"max_records.order"`); got != "max_records.order" {
+		t.Fatalf("normalizePlanMapKey = %q", got)
+	}
+	if got := normalizePlanMapKey(`"*"`); got != "*" {
+		t.Fatalf("normalizePlanMapKey(*) = %q", got)
+	}
+
+	s := &GraphQLServer{}
+	baseAdmin := &models.Role{ID: "admin", IsAdmin: true, IsProjectUser: true}
+	plan := &models.Plan{
+		ID: "free",
+		APIPermissions: map[string]*models.APIPermission{
+			"*":        {Read: "all", Create: "all", Update: "all", Delete: "all"},
+			"employee": {Read: "all", Create: "none", Update: "none", Delete: "none"},
+		},
+		Quotas: map[string]models.QuotaValue{
+			`"max_records.order"`: "100",
+		},
+	}
+	clamped := utility.IntersectRoleWithPlan(baseAdmin, plan, "supplier", "order", "employee")
+	cache := &models.ApplicationCache{
+		Project: &models.Project{
+			ID: "arot_test",
+			Roles: map[string]*models.Role{
+				"admin": baseAdmin,
+			},
+			Plans: map[string]*models.Plan{
+				"free": plan,
+			},
+		},
+		Param: &models.CommonSystemParams{
+			ProjectID:  "arot_test",
+			UserID:     "user_1",
+			Role:       clamped,
+			Plan:       "free",
+			ActivePlan: plan,
+		},
+	}
+	ctx := utility.WithApplicationCache(context.Background(), cache)
+	out, err := s.MyEffectivePermissionsResolverFn(graphql.ResolveParams{Context: ctx})
+	if err != nil {
+		t.Fatal(err)
+	}
+	m := out.(map[string]interface{})
+	perms := m["api_permissions"].(map[string]interface{})
+	if perms["supplier"] == nil || perms["order"] == nil {
+		t.Fatalf("expected supplier and order in api_permissions, got %#v", perms)
+	}
+	emp := perms["employee"].(map[string]interface{})
+	if emp["create"] != "none" || emp["delete"] != "none" {
+		t.Fatalf("expected employee clamped, got %#v", emp)
+	}
+	quotas := m["quotas"].(map[string]interface{})
+	if quotas["max_records.order"] != float64(100) && quotas["max_records.order"] != 100 && quotas["max_records.order"] != int64(100) {
+		t.Fatalf("expected normalized max_records.order quota, got %#v", quotas)
+	}
+}
