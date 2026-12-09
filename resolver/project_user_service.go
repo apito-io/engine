@@ -119,7 +119,7 @@ func (svc *ProjectUserService) getUserWithFallback(userID string, tenantID strin
 			return svc.userFromProjectRow(row), nil
 		}
 	}
-	if svc.sys == nil {
+	if svc.sys == nil || (svc.store != nil && strings.TrimSpace(tenantID) != "") {
 		return nil, nil
 	}
 	u, err := svc.sys.GetUser(svc.ctx, svc.projectID, userID)
@@ -142,7 +142,7 @@ func (svc *ProjectUserService) getUserByUsernameWithFallback(username, tenantID 
 			return svc.userFromProjectRow(row), nil
 		}
 	}
-	if svc.sys == nil {
+	if svc.sys == nil || (svc.store != nil && strings.TrimSpace(tenantID) != "") {
 		return nil, nil
 	}
 	u, err := svc.sys.GetUserByUsername(svc.ctx, svc.projectID, username)
@@ -165,7 +165,7 @@ func (svc *ProjectUserService) listByEmailWithFallback(tenantID, email string) (
 			return projectAuthRowsToUsers(svc, rows), nil
 		}
 	}
-	if svc.sys == nil {
+	if svc.sys == nil || (svc.store != nil && strings.TrimSpace(tenantID) != "") {
 		return nil, nil
 	}
 	rows, err := svc.sys.ListUsersByEmail(svc.ctx, svc.projectID, email)
@@ -188,7 +188,7 @@ func (svc *ProjectUserService) listByPhoneWithFallback(tenantID, phone string) (
 			return projectAuthRowsToUsers(svc, rows), nil
 		}
 	}
-	if svc.sys == nil {
+	if svc.sys == nil || (svc.store != nil && strings.TrimSpace(tenantID) != "") {
 		return nil, nil
 	}
 	rows, err := svc.sys.ListUsersByPhone(svc.ctx, svc.projectID, phone)
@@ -211,7 +211,7 @@ func (svc *ProjectUserService) listByGoogleSubWithFallback(tenantID, googleSub s
 			return projectAuthRowsToUsers(svc, rows), nil
 		}
 	}
-	if svc.sys == nil {
+	if svc.sys == nil || (svc.store != nil && strings.TrimSpace(tenantID) != "") {
 		return nil, nil
 	}
 	rows, err := svc.sys.ListUsersByGoogleSub(svc.ctx, svc.projectID, googleSub)
@@ -250,7 +250,7 @@ func (svc *ProjectUserService) searchWithFallback(tenantID, q string, limit, off
 			return projectAuthRowsToUsers(svc, rows), count, nil
 		}
 	}
-	if svc.sys == nil {
+	if svc.sys == nil || (svc.store != nil && strings.TrimSpace(tenantID) != "") {
 		return nil, 0, nil
 	}
 	rows, count, err := svc.sys.SearchProjectUsers(svc.ctx, svc.projectID, q, limit, offset)
@@ -271,7 +271,7 @@ func (svc *ProjectUserService) countByRoleWithFallback(tenantID string) (map[str
 		}
 		// Fall back to system project_users when store is unsupported or tenant DB fails.
 	}
-	if svc.sys == nil {
+	if svc.sys == nil || (svc.store != nil && strings.TrimSpace(tenantID) != "") {
 		return map[string]int{}, nil
 	}
 	return svc.sys.CountProjectUsersByRole(svc.ctx, svc.projectID)
@@ -366,6 +366,27 @@ func (svc *ProjectUserService) deleteUser(userID string) error {
 		return nil
 	}
 	return svc.sys.DeleteUser(svc.ctx, svc.projectID, userID)
+}
+
+// HasStore reports whether a project/tenant DB auth-user store is attached.
+func (svc *ProjectUserService) HasStore() bool {
+	return svc != nil && svc.store != nil
+}
+
+// SearchProjectStoreOnly queries only the active project/tenant user store
+// without falling back to legacy system.db project_users or writing through rows.
+func (svc *ProjectUserService) SearchProjectStoreOnly(tenantID, q string, limit, offset int) ([]*models.User, int, error) {
+	if svc == nil || svc.store == nil {
+		return nil, 0, nil
+	}
+	rows, count, err := svc.store.SearchProjectAuthUsers(svc.ctx, tenantID, q, limit, offset)
+	if err != nil {
+		if errors.Is(err, ae.ErrProjectAuthUsersUnsupported) {
+			return nil, 0, nil
+		}
+		return nil, 0, err
+	}
+	return projectAuthRowsToUsers(svc, rows), count, nil
 }
 
 func (svc *ProjectUserService) SearchWithFallback(tenantID, q string, limit, offset int) ([]*models.User, int, error) {
