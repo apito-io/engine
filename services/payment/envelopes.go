@@ -42,22 +42,29 @@ type NormalizedResult struct {
 
 // CheckoutRequest is what the host sends to a plugin initialize operation.
 type CheckoutRequest struct {
-	TransactionID   string
-	ClientReference string
-	Flow            string
-	ProductKey      string
-	ServerAmount    string
-	ServerCurrency  string
-	SuccessURL      string
-	FailURL         string
-	CancelURL       string
-	ProjectID       string
-	CustomerRef     string
-	ValueA          string
+	TransactionID    string
+	ClientReference  string
+	Flow             string
+	ProductKey       string
+	ServerAmount     string
+	ServerCurrency   string
+	SuccessURL       string
+	FailURL          string
+	CancelURL        string
+	ProjectID        string
+	CustomerRef      string
+	CustomerName     string
+	CustomerEmail    string
+	CustomerPhone    string
+	CustomerAddress  string
+	CustomerCity     string
+	CustomerPostcode string
+	CustomerCountry  string
+	ValueA           string
 }
 
 func (r CheckoutRequest) Args() map[string]interface{} {
-	return map[string]interface{}{
+	args := map[string]interface{}{
 		"transaction_id":          r.TransactionID,
 		"client_reference":        r.ClientReference,
 		"flow":                    r.Flow,
@@ -75,6 +82,20 @@ func (r CheckoutRequest) Args() map[string]interface{} {
 		"value_a":                 r.ValueA,
 		"product_name":            r.ProductKey,
 	}
+	for k, v := range map[string]string{
+		"customer_name":     r.CustomerName,
+		"customer_email":    r.CustomerEmail,
+		"customer_phone":    r.CustomerPhone,
+		"customer_address":  r.CustomerAddress,
+		"customer_city":     r.CustomerCity,
+		"customer_postcode": r.CustomerPostcode,
+		"customer_country":  r.CustomerCountry,
+	} {
+		if trimmed := strings.TrimSpace(v); trimmed != "" {
+			args[k] = trimmed
+		}
+	}
+	return args
 }
 
 // NormalizeStatus maps provider words onto the ledger state machine.
@@ -82,13 +103,15 @@ func NormalizeStatus(raw string) string {
 	switch strings.ToLower(strings.TrimSpace(raw)) {
 	case "succeeded", "success", "paid", "complete", "completed", "active":
 		return StatusSucceeded
-	case "failed", "fail", "failure", "error":
+	case "failed", "fail", "failure", "error", "declined", "rejected", "void":
 		return StatusFailed
 	case "canceled", "cancelled", "cancel":
 		return StatusCanceled
 	case "expired", "expire":
 		return StatusExpired
-	case "pending", "processing", "unpaid", "created", "open":
+	case "pending", "processing", "unpaid", "created", "open",
+		"tokengeneration", "token_generation", "initiated", "initialize", "initialized",
+		"in_progress", "inprogress", "awaiting_payment":
 		return StatusPending
 	default:
 		return ""

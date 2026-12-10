@@ -122,6 +122,46 @@ func mergeReturnMeta(metadata, platform, returnURL string) (string, error) {
 	return string(raw), nil
 }
 
+// mergeCustomerMeta persists shopper contact details on the ledger so deferred
+// Proceed calls forward them to the plugin. ReviewArgs ignores these keys.
+func mergeCustomerMeta(metadata string, in CheckoutInput) (string, error) {
+	fields := map[string]string{
+		"customer_name":     strings.TrimSpace(in.CustomerName),
+		"customer_email":    strings.TrimSpace(in.CustomerEmail),
+		"customer_phone":    strings.TrimSpace(in.CustomerPhone),
+		"customer_address":  strings.TrimSpace(in.CustomerAddress),
+		"customer_city":     strings.TrimSpace(in.CustomerCity),
+		"customer_postcode": strings.TrimSpace(in.CustomerPostcode),
+		"customer_country":  strings.TrimSpace(in.CustomerCountry),
+	}
+	hasAny := false
+	for _, v := range fields {
+		if v != "" {
+			hasAny = true
+			break
+		}
+	}
+	if !hasAny {
+		return metadata, nil
+	}
+	payload := map[string]interface{}{}
+	if strings.TrimSpace(metadata) != "" {
+		if err := json.Unmarshal([]byte(metadata), &payload); err != nil {
+			return "", fmt.Errorf("metadata_json is not an object")
+		}
+	}
+	for k, v := range fields {
+		if v != "" {
+			payload[k] = v
+		}
+	}
+	raw, err := json.Marshal(payload)
+	if err != nil {
+		return "", err
+	}
+	return string(raw), nil
+}
+
 func validPaymentReturnURL(raw string) bool {
 	raw = strings.TrimSpace(raw)
 	if raw == "" || strings.ContainsAny(raw, " \t\r\n") || strings.Contains(raw, "\\") {

@@ -52,12 +52,19 @@ func (pc *PaymentController) Checkout(c echo.Context) error {
 		return err
 	}
 	var body struct {
-		Flow           string `json:"flow"`
-		ProductKey     string `json:"product_key"`
-		CustomerRef    string `json:"customer_ref"`
-		IdempotencyKey string `json:"idempotency_key"`
-		Amount         string `json:"amount"`
-		Currency       string `json:"currency"`
+		Flow             string `json:"flow"`
+		ProductKey       string `json:"product_key"`
+		CustomerRef      string `json:"customer_ref"`
+		CustomerName     string `json:"customer_name"`
+		CustomerEmail    string `json:"customer_email"`
+		CustomerPhone    string `json:"customer_phone"`
+		CustomerAddress  string `json:"customer_address"`
+		CustomerCity     string `json:"customer_city"`
+		CustomerPostcode string `json:"customer_postcode"`
+		CustomerCountry  string `json:"customer_country"`
+		IdempotencyKey   string `json:"idempotency_key"`
+		Amount           string `json:"amount"`
+		Currency         string `json:"currency"`
 	}
 	if err := c.Bind(&body); err != nil {
 		return echo.NewHTTPError(http.StatusBadRequest, "invalid json")
@@ -65,15 +72,38 @@ func (pc *PaymentController) Checkout(c echo.Context) error {
 	if strings.TrimSpace(body.Amount) != "" || strings.TrimSpace(body.Currency) != "" {
 		return echo.NewHTTPError(http.StatusBadRequest, "amount and currency are server-derived")
 	}
+	userID := echoString(c, "user")
+	if userID != "" && (strings.TrimSpace(body.CustomerEmail) == "" || strings.TrimSpace(body.CustomerPhone) == "" || strings.TrimSpace(body.CustomerName) == "") {
+		if u, uerr := pc.Server.SystemDriver.GetUser(c.Request().Context(), projectID, userID); uerr == nil && u != nil {
+			if strings.TrimSpace(body.CustomerEmail) == "" {
+				body.CustomerEmail = strings.TrimSpace(u.Email)
+			}
+			if strings.TrimSpace(body.CustomerPhone) == "" {
+				body.CustomerPhone = strings.TrimSpace(u.Phone)
+			}
+			if strings.TrimSpace(body.CustomerName) == "" {
+				if !strings.HasPrefix(strings.TrimSpace(u.Username), "phone:") {
+					body.CustomerName = strings.TrimSpace(u.Username)
+				}
+			}
+		}
+	}
 	svc.PublicAPIURL = payment.CallbackBase(svc.PublicAPIURL, c.Request())
 	tx, err := svc.BeginCheckout(c.Request().Context(), payment.CheckoutInput{
-		ProjectID:      projectID,
-		UserID:         echoString(c, "user"),
-		CustomerRef:    body.CustomerRef,
-		Provider:       c.Param("provider"),
-		Flow:           body.Flow,
-		ProductKey:     body.ProductKey,
-		IdempotencyKey: firstStringValue(body.IdempotencyKey, c.Request().Header.Get("Idempotency-Key")),
+		ProjectID:        projectID,
+		UserID:           userID,
+		CustomerRef:      body.CustomerRef,
+		CustomerName:     body.CustomerName,
+		CustomerEmail:    body.CustomerEmail,
+		CustomerPhone:    body.CustomerPhone,
+		CustomerAddress:  body.CustomerAddress,
+		CustomerCity:     body.CustomerCity,
+		CustomerPostcode: body.CustomerPostcode,
+		CustomerCountry:  body.CustomerCountry,
+		Provider:         c.Param("provider"),
+		Flow:             body.Flow,
+		ProductKey:       body.ProductKey,
+		IdempotencyKey:   firstStringValue(body.IdempotencyKey, c.Request().Header.Get("Idempotency-Key")),
 	})
 	if err != nil {
 		status := http.StatusBadGateway

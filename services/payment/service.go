@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"strings"
+	"sync"
 	"sync/atomic"
 	"time"
 
@@ -14,6 +15,16 @@ import (
 	"github.com/apito-io/engine/services/plugin"
 	"github.com/apito-io/engine/utility"
 )
+
+var proceedLocks sync.Map // key: projectID + "|" + txID -> *sync.Mutex
+
+func lockProceedTx(projectID, txID string) func() {
+	key := strings.TrimSpace(projectID) + "|" + strings.TrimSpace(txID)
+	val, _ := proceedLocks.LoadOrStore(key, &sync.Mutex{})
+	mu := val.(*sync.Mutex)
+	mu.Lock()
+	return mu.Unlock
+}
 
 // ExecFunc runs one declared plugin operation. reconcile=true skips project-activation refusal
 // so an already created transaction can still be verified.
@@ -59,16 +70,23 @@ func (s *Service) now() time.Time {
 
 // CheckoutInput starts a hosted payment. Amount is server-derived. Clients do not supply it.
 type CheckoutInput struct {
-	ProjectID      string
-	UserID         string
-	CustomerRef    string
-	Provider       string
-	Flow           string
-	ProductKey     string
-	ExpectedAmount string
-	Currency       string
-	IdempotencyKey string
-	MetadataJSON   string
+	ProjectID        string
+	UserID           string
+	CustomerRef      string
+	CustomerName     string
+	CustomerEmail    string
+	CustomerPhone    string
+	CustomerAddress  string
+	CustomerCity     string
+	CustomerPostcode string
+	CustomerCountry  string
+	Provider         string
+	Flow             string
+	ProductKey       string
+	ExpectedAmount   string
+	Currency         string
+	IdempotencyKey   string
+	MetadataJSON     string
 	// ValueA is copied onto the provider request as a label. The host does not unlock from it.
 	ValueA string
 	// ClientPlatform is android, ios, or web. ReturnURL is copied from the
@@ -101,6 +119,10 @@ func (s *Service) BeginCheckout(ctx context.Context, in CheckoutInput) (*models.
 		return nil, fmt.Errorf("provider does not support flow %s", flow)
 	}
 	meta, err := mergeReturnMeta(in.MetadataJSON, in.ClientPlatform, in.ReturnURL)
+	if err != nil {
+		return nil, err
+	}
+	meta, err = mergeCustomerMeta(meta, in)
 	if err != nil {
 		return nil, err
 	}
@@ -243,10 +265,16 @@ func (s *Service) RenderReview(ctx context.Context, provider string, tx *models.
 }
 
 // Proceed starts the provider for a prepared row. A row that already has a
-// provider link is returned unchanged.
+// provider link is returned unchanged. Concurrent calls for the same row are
+// serialized so the provider initialize endpoint is called at most once.
 func (s *Service) Proceed(ctx context.Context, tx *models.PaymentTransaction) (*models.PaymentTransaction, error) {
 	if s == nil || s.Store == nil || s.Exec == nil || tx == nil {
 		return nil, fmt.Errorf("payment service is not configured")
+	}
+	unlock := lockProceedTx(tx.ProjectID, tx.ID)
+	defer unlock()
+	if latest, err := s.Store.GetPaymentTransaction(ctx, tx.ProjectID, tx.ID); err == nil && latest != nil {
+		tx = latest
 	}
 	if redirect := RedirectURL(tx); redirect != "" && (tx.Status == StatusPending || tx.Status == StatusCreated) {
 		return tx, nil
@@ -278,18 +306,25 @@ func (s *Service) startProvider(ctx context.Context, tx *models.PaymentTransacti
 		return base + "/system/v1/payments/projects/" + projectID + "/providers/" + providerID + "/callback/" + outcome + "?merchant_transaction_id=" + ref
 	}
 	payload, err := s.Exec(ctx, pluginID, contrib.Operations.Initialize, CheckoutRequest{
-		TransactionID:   tx.ID,
-		ClientReference: ref,
-		Flow:            tx.Flow,
-		ProductKey:      tx.ProductKey,
-		ServerAmount:    tx.Amount,
-		ServerCurrency:  tx.Currency,
-		SuccessURL:      callback("success"),
-		FailURL:         callback("fail"),
-		CancelURL:       callback("cancel"),
-		ProjectID:       projectID,
-		CustomerRef:     tx.CustomerRef,
-		ValueA:          strings.TrimSpace(valueA),
+		TransactionID:    tx.ID,
+		ClientReference:  ref,
+		Flow:             tx.Flow,
+		ProductKey:       tx.ProductKey,
+		ServerAmount:     tx.Amount,
+		ServerCurrency:   tx.Currency,
+		SuccessURL:       callback("success"),
+		FailURL:          callback("fail"),
+		CancelURL:        callback("cancel"),
+		ProjectID:        projectID,
+		CustomerRef:      tx.CustomerRef,
+		CustomerName:     metadataString(tx, "customer_name"),
+		CustomerEmail:    metadataString(tx, "customer_email"),
+		CustomerPhone:    metadataString(tx, "customer_phone"),
+		CustomerAddress:  metadataString(tx, "customer_address"),
+		CustomerCity:     metadataString(tx, "customer_city"),
+		CustomerPostcode: metadataString(tx, "customer_postcode"),
+		CustomerCountry:  metadataString(tx, "customer_country"),
+		ValueA:           strings.TrimSpace(valueA),
 	}.Args(), false)
 	if err != nil {
 		return s.fail(ctx, tx, err)

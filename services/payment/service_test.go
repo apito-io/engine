@@ -448,3 +448,151 @@ func TestWantsResultHTML(t *testing.T) {
 		t.Fatal("explicit json wins a tie")
 	}
 }
+
+func TestNormalizeNonTerminalAndFailedStatuses(t *testing.T) {
+	for _, raw := range []string{"TokenGeneration", "token_generation", "Initiated", "INITIALIZED", "in_progress", "awaiting_payment"} {
+		if got := NormalizeStatus(raw); got != StatusPending {
+			t.Fatalf("NormalizeStatus(%q)=%q want %q", raw, got, StatusPending)
+		}
+		res, err := ResultFromMap(map[string]interface{}{"Status": raw}, true)
+		if err != nil || res.Status != StatusPending {
+			t.Fatalf("ResultFromMap(%q) err=%v res=%+v", raw, err, res)
+		}
+	}
+	for _, raw := range []string{"Declined", "rejected", "void"} {
+		if got := NormalizeStatus(raw); got != StatusFailed {
+			t.Fatalf("NormalizeStatus(%q)=%q want %q", raw, got, StatusFailed)
+		}
+	}
+	if _, err := ResultFromMap(map[string]interface{}{"Status": "unrecognized_xyz"}, true); err == nil {
+		t.Fatal("unknown status must still error when required")
+	}
+}
+
+func TestDeferredCheckoutForwardsCustomerArgsWithoutLeakingToReview(t *testing.T) {
+	const pluginID = "hc-test-customer-fwd"
+	t.Cleanup(func() { plugin.UnregisterPaymentProvider(pluginID) })
+	if err := plugin.RegisterPaymentProvider(pluginID, &plugin.PaymentProviderContribution{
+		ContractVersion: plugin.PaymentContractVersion,
+		ProviderID:      "custpay",
+		Label:           "CustPay",
+		Flows:           []string{"one_time"},
+		Operations:      plugin.PaymentOperations{Initialize: "init", Verify: "verify", Review: "review"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var initArgs map[string]interface{}
+	var reviewArgs map[string]interface{}
+	svc := &Service{
+		Store:        newMemStore(),
+		PublicAPIURL: "https://api.example.test",
+		Exec: func(ctx context.Context, pluginID, operation string, args map[string]interface{}, reconcile bool) (map[string]interface{}, error) {
+			if operation == "review" {
+				reviewArgs = args
+				return map[string]interface{}{"html": "<form>ok</form>"}, nil
+			}
+			initArgs = args
+			return map[string]interface{}{"redirect_url": "https://pg.example/pay", "amount": "200.00", "currency": "BDT"}, nil
+		},
+	}
+	tx, err := svc.BeginCheckout(context.Background(), CheckoutInput{
+		ProjectID:        "p1",
+		Provider:         "custpay",
+		ProductKey:       "paid",
+		ExpectedAmount:   "200.00",
+		Currency:         "BDT",
+		CustomerName:     "Rahim Traders",
+		CustomerEmail:    "rahim@example.com",
+		CustomerPhone:    "+8801711000000",
+		CustomerAddress:  "12 Gulshan Ave",
+		CustomerCity:     "Dhaka",
+		CustomerPostcode: "1212",
+		CustomerCountry:  "BD",
+		DeferProvider:    true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.RenderReview(context.Background(), "custpay", tx, ""); err != nil {
+		t.Fatal(err)
+	}
+	for _, secretKey := range []string{"customer_email", "customer_phone", "customer_address"} {
+		if _, leaked := reviewArgs[secretKey]; leaked {
+			t.Fatalf("review page leaked %s: %#v", secretKey, reviewArgs)
+		}
+	}
+	if _, err := svc.Proceed(context.Background(), tx); err != nil {
+		t.Fatal(err)
+	}
+	for k, want := range map[string]string{
+		"customer_name":     "Rahim Traders",
+		"customer_email":    "rahim@example.com",
+		"customer_phone":    "+8801711000000",
+		"customer_address":  "12 Gulshan Ave",
+		"customer_city":     "Dhaka",
+		"customer_postcode": "1212",
+		"customer_country":  "BD",
+	} {
+		if initArgs[k] != want {
+			t.Fatalf("initArgs[%s]=%#v want %q", k, initArgs[k], want)
+		}
+	}
+}
+
+func TestProceedSerializesConcurrentRequests(t *testing.T) {
+	const pluginID = "hc-test-concurrent-proceed"
+	t.Cleanup(func() { plugin.UnregisterPaymentProvider(pluginID) })
+	if err := plugin.RegisterPaymentProvider(pluginID, &plugin.PaymentProviderContribution{
+		ContractVersion: plugin.PaymentContractVersion,
+		ProviderID:      "concpay",
+		Label:           "ConcPay",
+		Flows:           []string{"one_time"},
+		Operations:      plugin.PaymentOperations{Initialize: "init", Verify: "verify"},
+	}); err != nil {
+		t.Fatal(err)
+	}
+	var calls int
+	var mu sync.Mutex
+	svc := &Service{
+		Store:        newMemStore(),
+		PublicAPIURL: "https://api.example.test",
+		Exec: func(ctx context.Context, pluginID, operation string, args map[string]interface{}, reconcile bool) (map[string]interface{}, error) {
+			time.Sleep(40 * time.Millisecond)
+			mu.Lock()
+			calls++
+			mu.Unlock()
+			return map[string]interface{}{"redirect_url": "https://pg.example/once", "amount": "100.00", "currency": "BDT"}, nil
+		},
+	}
+	tx, err := svc.BeginCheckout(context.Background(), CheckoutInput{
+		ProjectID:      "p1",
+		Provider:       "concpay",
+		ProductKey:     "paid",
+		ExpectedAmount: "100.00",
+		Currency:       "BDT",
+		DeferProvider:  true,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	var wg sync.WaitGroup
+	errs := make([]error, 2)
+	outs := make([]*models.PaymentTransaction, 2)
+	for i := 0; i < 2; i++ {
+		wg.Add(1)
+		go func(idx int) {
+			defer wg.Done()
+			outs[idx], errs[idx] = svc.Proceed(context.Background(), tx)
+		}(i)
+	}
+	wg.Wait()
+	if errs[0] != nil || errs[1] != nil {
+		t.Fatalf("concurrent proceed errors: %v %v", errs[0], errs[1])
+	}
+	if calls != 1 {
+		t.Fatalf("expected 1 initialize call, got %d", calls)
+	}
+	if RedirectURL(outs[0]) != "https://pg.example/once" || RedirectURL(outs[1]) != "https://pg.example/once" {
+		t.Fatalf("unexpected redirects: %q %q", RedirectURL(outs[0]), RedirectURL(outs[1]))
+	}
+}
