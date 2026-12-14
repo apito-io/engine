@@ -4,6 +4,8 @@ package starterdemo
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"log"
 
@@ -24,10 +26,13 @@ func Ensure(ctx context.Context, cfg *models.Config, systemDB interfaces.ApitoSy
 	}
 	project, err := systemDB.GetProject(ctx, bootstrapmeta.StarterProjectID)
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		return fmt.Errorf("starter demo: load project: %w", err)
 	}
 	if project == nil || project.Driver == nil {
-		return fmt.Errorf("starter demo: project %s has no database", bootstrapmeta.StarterProjectID)
+		return nil
 	}
 	if hasModel(project, "note") {
 		return nil
@@ -40,10 +45,13 @@ func Ensure(ctx context.Context, cfg *models.Config, systemDB interfaces.ApitoSy
 
 	admin, err := systemDB.GetSystemUserByEmail(ctx, bootstrapmeta.BootstrapAdminEmail())
 	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) {
+			return nil
+		}
 		return fmt.Errorf("starter demo: load admin: %w", err)
 	}
 	if admin == nil || admin.ID == "" {
-		return fmt.Errorf("starter demo: admin user is missing")
+		return nil
 	}
 
 	driver, err := projectdb.GetProjectDriver(project.Driver, cfg)

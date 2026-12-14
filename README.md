@@ -269,7 +269,7 @@ func main() {
 
 ### Creating Your First API
 
-1. Sign in to the Console at `http://localhost:4055/auth/login` with the email and generated password printed by `apito start`. Create a project, add a model (for example `note` with a `title` field), and in **Settings → Roles → `api`** grant **Read** access on `note`.
+1. Sign in to the Console at `http://localhost:4055/auth/login` with the email and generated password printed by `apito start`. Create a project and add a model (for example `note` with a `title` field), then open **Project Settings → Roles & Permissions → `api` → Edit**, set **Read** on `note` to **All records** (and **Create** to **All records** if writing via API), and save.
 2. Connect the CLI and mint a non-admin project key:
 
 ```bash
@@ -277,7 +277,7 @@ apito login local --kind local
 apito key project create --name my-app --role api --project <project-id>
 ```
 
-3. Call your generated REST or GraphQL API (after adding a record in **Content → note**, or grant **Create** on `note` to write via REST):
+3. Call your generated REST or GraphQL API (add a record in **Content → note** or grant **Create** on `note` first):
 
 ```bash
 curl -s http://localhost:5055/secured/rest/<project-id>/note \
@@ -285,6 +285,8 @@ curl -s http://localhost:5055/secured/rest/<project-id>/note \
 ```
 
 ### GraphQL Subscription Example
+
+Events arrive whenever a `note` record is created, updated, or deleted (for example when an admin writes from **Content → note** or via API):
 
 ```graphql
 # Subscribe to record changes over graphql-transport-ws

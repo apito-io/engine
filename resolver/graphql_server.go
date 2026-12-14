@@ -401,8 +401,7 @@ func BuildGraphQL(ctx context.Context, cfg *models.Config, extensionRouter *echo
 		if coreSchemaDraftHost() {
 			seedCtx, seedCancel := context.WithTimeout(context.Background(), 60*time.Second)
 			if err := starterdemo.Ensure(seedCtx, cfg, systemDB); err != nil {
-				seedCancel()
-				panic(fmt.Sprintf("starter demo project failed: %v", err))
+				log.Printf("warning: starter demo project skipped: %v", err)
 			}
 			seedCancel()
 		}

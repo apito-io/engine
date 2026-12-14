@@ -686,6 +686,25 @@ func (a *AuthController) ProjectDelete(c echo.Context) error {
 		})
 	}
 
+	go func(pid string, projectCtx context.Context) {
+		projectDriver, err := a.graphQLServer.GraphQLExecutor.GetProjectDriver(projectCtx)
+		if err != nil {
+			utility.CaptureInternalServerError(err, map[string]interface{}{
+				"func": "GetProjectDriver",
+				"req":  req,
+			})
+			return
+		}
+
+		err = projectDriver.DeleteProject(projectCtx, pid)
+		if err != nil {
+			utility.CaptureInternalServerError(err, map[string]interface{}{
+				"func": "DeleteProject",
+				"req":  req,
+			})
+		}
+	}(req.ID, context.WithValue(context.Background(), "project_id", _project.ID))
+
 	if user.CurrentProjectID == "" {
 		tokens, err := a.graphQLServer.JWTTokenService.GenerateLoginToken(ctx, &models.ProjectWithRoles{User: user})
 		if err != nil && strings.TrimSpace(user.RefreshToken) != "" {
@@ -718,33 +737,6 @@ func (a *AuthController) ProjectDelete(c echo.Context) error {
 			Code: http.StatusOK,
 		})
 	}
-
-	go func() {
-		projectDriver, err := a.graphQLServer.GraphQLExecutor.GetProjectDriver(ctx)
-		if err != nil {
-			utility.CaptureInternalServerError(err, map[string]interface{}{
-				"func": "GetProjectDriver",
-				"req":  req,
-			})
-			return
-		}
-
-		err = projectDriver.DeleteProject(ctx, req.ID)
-		if err != nil {
-			utility.CaptureInternalServerError(err, map[string]interface{}{
-				"func": "DeleteProject",
-				"req":  req,
-			})
-		}
-		/* delete files from s3
-		err = a.graphQLServer.S3.DeleteFilesV2(req.ID)
-		if err != nil {
-			utility.CaptureInternalServerError(err, map[string]interface{}{
-				"func": "DeleteFilesFromS3",
-				"req":  req,
-			})
-		}*/
-	}()
 
 	return c.JSON(http.StatusOK, &models.HttpResponse{
 		//Token:  token,

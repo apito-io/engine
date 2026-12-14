@@ -69,3 +69,31 @@ func TestEnsureSeedsTodoNotesOnce(t *testing.T) {
 	require.NoError(t, db.QueryRow(`SELECT COUNT(*) FROM note`).Scan(&notes))
 	require.Equal(t, 8, notes)
 }
+
+func TestEnsureSkipsAfterStarterDeleted(t *testing.T) {
+	dir := t.TempDir()
+	cfg := &models.Config{
+		SystemDatabaseEngine: "sqlite",
+		DefaultDatabaseDir:   dir,
+	}
+	systemDB, err := systemsqlite.GetSQLiteSystemDriver(cfg, &models.DriverCredentials{
+		Engine: "sqlite",
+		File:   "system.sqlite",
+	})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = systemDB.Close() })
+
+	ctx := context.Background()
+	require.NoError(t, systemDB.RunMigration(ctx))
+	require.NoError(t, systemDB.EnsureSystemBootstrap(ctx))
+	require.NoError(t, Ensure(ctx, cfg, systemDB))
+
+	require.NoError(t, systemDB.DeleteProjectFromSystem(ctx, bootstrapmeta.StarterProjectID))
+
+	// Simulate engine restart after the starter project was deleted.
+	require.NoError(t, systemDB.EnsureSystemBootstrap(ctx))
+	require.NoError(t, Ensure(ctx, cfg, systemDB))
+
+	_, err = systemDB.GetProject(ctx, bootstrapmeta.StarterProjectID)
+	require.ErrorIs(t, err, sql.ErrNoRows)
+}
