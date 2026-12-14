@@ -38,7 +38,7 @@ Licensed under AGPL-3.0. You can use, modify and self-host it. If you run a modi
 - **GraphQL APIs** - Connect your database and get a GraphQL API. [Docs](https://apito.io/docs?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
 - **Plugins** - Extend the engine with Go plugins and HashiCorp plugins. [Docs](https://apito.io/docs/developing-plugins/first-plugin/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
 - **Databases** - SQLite, PostgreSQL, MySQL, MariaDB, and MongoDB. [Docs](https://apito.io/docs/platform/database-design/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
-- **Authentication** - JWT auth, role-based access control, and API keys. [Docs](https://apito.io/docs/platform/auth/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
+- **Authentication** - JWT auth and API keys. [Docs](https://apito.io/docs/platform/auth/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
 - **Subscriptions** - WebSocket GraphQL subscriptions. [Docs](https://apito.io/docs?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
 - **Functions** - Function execution inside GraphQL queries and mutations. [Docs](https://apito.io/docs/platform/functions/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
 - **File Storage** - File upload and management. [Docs](https://apito.io/docs/platform/files/?utm_source=github&utm_medium=referral&utm_campaign=oss-launch&utm_content=readme-docs)
@@ -269,42 +269,31 @@ func main() {
 
 ### Creating Your First API
 
+1. Sign in to the Console at `http://localhost:4055/auth/login` with the email and generated password printed by `apito start` (create a project and add a model, e.g. `note`, with a `title` field).
+2. Connect the CLI and mint a non-admin project key:
+
 ```bash
-# Using the Apito CLI
-apito create project -n fitnessApp
-
-# Connect your database
-apito db connect --engine postgresql --host localhost --port 5432
-
-# Generate GraphQL schema from existing tables
-apito schema generate
-
-# Deploy locally
-apito dev
+apito login local --kind local
+apito key project create --name my-app --role api --project <project-id>
 ```
 
-### GraphQL Query Example
+3. Call your generated REST or GraphQL API:
+
+```bash
+curl -s http://localhost:5055/secured/rest/<project-id>/note \
+  -H "X-Apito-Key: <your-ak-key>"
+```
+
+### GraphQL Subscription Example
 
 ```graphql
-# Query with real-time subscription
+# Subscribe to record changes over graphql-transport-ws
 subscription {
-  users(filter: { status: "active" }) {
+  noteChanged(events: [CREATED, UPDATED, DELETED]) {
+    event
     id
-    name
-    email
-    posts {
-      title
-      createdAt
-    }
-  }
-}
-
-# Mutation with custom function
-mutation {
-  uploadUserAvatar(userId: "123", file: $file) {
-    url
-    thumbnails
-    metadata
+    model
+    node
   }
 }
 ```

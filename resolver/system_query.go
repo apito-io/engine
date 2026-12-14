@@ -393,6 +393,13 @@ func (s *GraphQLServer) ModelDocumentCountsResolverFn(p graphql.ResolveParams) (
 	for _, modelArg := range modelNames {
 		modelType := resolveProjectModelFromSchema(cache.Project.Schema.Models, modelArg)
 		if modelType == nil {
+			if len(requested) > 0 {
+				out = append(out, map[string]interface{}{
+					"model": modelArg,
+					"count": 0,
+				})
+				continue
+			}
 			return nil, ae.ModelTypeNotFound
 		}
 
@@ -1061,7 +1068,13 @@ func (s *GraphQLServer) ListDetailedModelsDataInfoResolverFn(p graphql.ResolvePa
 		return nil, errors.New(ae.MODEL_NAME_REQUIRED)
 	}
 
+	if cache.Project.Schema == nil {
+		return nil, ae.ModelTypeNotFound
+	}
 	modelType := resolveProjectModelFromSchema(cache.Project.Schema.Models, modelArg)
+	if modelType == nil {
+		return nil, ae.ModelTypeNotFound
+	}
 
 	param := s.NewParam(cache.Param)
 	param.Model = modelType
@@ -1109,7 +1122,13 @@ func (s *GraphQLServer) ListDetailedModelsDataCountResolverFn(p graphql.ResolveP
 		return nil, errors.New(ae.MODEL_NAME_REQUIRED)
 	}
 
+	if cache.Project.Schema == nil {
+		return nil, ae.ModelTypeNotFound
+	}
 	modelType := resolveProjectModelFromSchema(cache.Project.Schema.Models, modelArg)
+	if modelType == nil {
+		return nil, ae.ModelTypeNotFound
+	}
 
 	param := s.NewParam(cache.Param)
 	param.Model = modelType

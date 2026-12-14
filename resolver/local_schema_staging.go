@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/apito-io/engine/models"
+	"github.com/apito-io/engine/services"
 	"github.com/apito-io/engine/services/schemadraft"
 	"github.com/apito-io/engine/utility"
 	"github.com/labstack/echo/v4"
@@ -25,17 +26,6 @@ type localSchemaDraft struct {
 	ProjectID   string          `json:"project_id"`
 	ChangesetID string          `json:"changeset_id,omitempty"`
 	Ops         []localSchemaOp `json:"ops"`
-}
-
-func echoProjectID(c echo.Context) string {
-	for _, key := range []string{"project_id", "project"} {
-		v := c.Get(key)
-		s, ok := v.(string)
-		if ok && strings.TrimSpace(s) != "" {
-			return strings.TrimSpace(s)
-		}
-	}
-	return ""
 }
 
 func readLocalSchemaDraft(projectID string) (*localSchemaDraft, error) {
@@ -126,18 +116,54 @@ func (s *GraphQLServer) localSchemaReplayFn(operationType string) func(graphql.R
 	}
 }
 
+// authorizeLocalSchemaDraft binds the request to the authenticated project.
+// A project_id query is accepted only when it names that same project.
+func authorizeLocalSchemaDraft(c echo.Context, gs *GraphQLServer) (string, int, string) {
+	if plane, _ := c.Get("auth_plane").(string); plane == "project_api_key" {
+		return "", http.StatusForbidden, "project API keys cannot access schema drafts"
+	}
+	var requiredCap string
+	switch c.Request().Method {
+	case http.MethodDelete:
+		requiredCap = CapSchemaWrite
+	case http.MethodPost:
+		requiredCap = CapSchemaPublish
+	default:
+		requiredCap = CapSchemaRead
+	}
+	if err := services.RequireCapability(c, requiredCap); err != nil {
+		return "", http.StatusForbidden, err.Error()
+	}
+	cache, err := gs.GetApplicationCache(c)
+	if err != nil {
+		return "", http.StatusForbidden, err.Error()
+	}
+	if err := requireProjectAdmin(cache); err != nil {
+		return "", http.StatusForbidden, err.Error()
+	}
+	if (c.Request().Method == http.MethodDelete || c.Request().Method == http.MethodPost) &&
+		cache.Param != nil && cache.Param.Role != nil && cache.Param.Role.ReadOnlyProject {
+		return "", http.StatusForbidden, "project is read-only"
+	}
+	if cache == nil || cache.Project == nil || strings.TrimSpace(cache.Project.ID) == "" {
+		return "", http.StatusBadRequest, "project_id is required"
+	}
+	projectID := strings.TrimSpace(cache.Project.ID)
+	if reqProjectID := strings.TrimSpace(c.QueryParam("project_id")); reqProjectID != "" && reqProjectID != projectID {
+		return "", http.StatusForbidden, "project_id does not match authenticated project"
+	}
+	return projectID, 0, ""
+}
+
 // HandleLocalSchemaDraft serves the in-process schema draft for the active project.
 func HandleLocalSchemaDraft(c echo.Context, server interface{}) error {
 	gs, _ := server.(*GraphQLServer)
 	if gs == nil {
 		return c.JSON(http.StatusServiceUnavailable, &models.HttpResponse{Message: "schema draft unavailable", Code: http.StatusServiceUnavailable})
 	}
-	projectID := strings.TrimSpace(c.QueryParam("project_id"))
-	if projectID == "" {
-		projectID = echoProjectID(c)
-	}
-	if projectID == "" {
-		return c.JSON(http.StatusBadRequest, &models.HttpResponse{Message: "project_id is required", Code: http.StatusBadRequest})
+	projectID, status, msg := authorizeLocalSchemaDraft(c, gs)
+	if status != 0 {
+		return c.JSON(status, &models.HttpResponse{Message: msg, Code: uint32(status)})
 	}
 	switch c.Request().Method {
 	case http.MethodDelete:

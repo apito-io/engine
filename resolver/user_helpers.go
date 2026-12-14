@@ -202,6 +202,9 @@ func ResolveForcedRegistrationRole(authProject *models.Project) (string, error) 
 	if role == "" || role == "none" {
 		return "", errors.New("default_registration_role is not configured for this project")
 	}
+	if services.IsBootstrapLoginRole(role) {
+		return "", errors.New("default_registration_role: 'login' is reserved for pre-login bootstrap keys")
+	}
 	if strings.EqualFold(role, "admin") {
 		return "", errors.New("default_registration_role: admin role cannot be used for public registration")
 	}

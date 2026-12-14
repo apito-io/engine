@@ -160,10 +160,10 @@ var presets = []Preset{
 	{
 		ID:          "cli_sync",
 		Label:       "CLI sync",
-		Description: "Sync read/write plus schema and function surfaces used by apito sync.",
+		Description: "Sync read/write plus project key creation and schema/function surfaces used by apito sync.",
 		DefaultDays: 90,
 		Capabilities: []string{
-			CapProjectsRead, CapSchemaRead, CapSchemaWrite, CapSyncRead, CapSyncWrite,
+			CapProjectsRead, CapProjectsWrite, CapSchemaRead, CapSchemaWrite, CapSyncRead, CapSyncWrite,
 			CapFunctionsRead, CapFunctionsWrite, CapFunctionsDeploy, CapSettingsRead,
 		},
 	},

@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,15 +28,25 @@ import (
 
 func projectTokenExpiry(duration string) (int64, string, error) {
 	duration = strings.TrimSpace(duration)
-	if duration == "" {
+	if duration == "" || strings.EqualFold(duration, "never") {
 		return time.Date(2099, 12, 31, 23, 59, 59, 0, time.UTC).Unix(), "", nil
 	}
-	parsed, err := time.Parse("2006-01-02", duration)
-	if err != nil {
-		return 0, "", fmt.Errorf("invalid duration format: %v", err)
+	if parsed, err := time.Parse("2006-01-02", duration); err == nil {
+		parsed = time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 23, 59, 59, 0, time.UTC)
+		return parsed.Unix(), duration, nil
 	}
-	parsed = time.Date(parsed.Year(), parsed.Month(), parsed.Day(), 23, 59, 59, 0, time.UTC)
-	return parsed.Unix(), duration, nil
+	if strings.HasSuffix(strings.ToLower(duration), "d") {
+		if days, err := strconv.Atoi(strings.TrimSuffix(strings.ToLower(duration), "d")); err == nil && days > 0 {
+			exp := time.Now().UTC().AddDate(0, 0, days)
+			exp = time.Date(exp.Year(), exp.Month(), exp.Day(), 23, 59, 59, 0, time.UTC)
+			return exp.Unix(), exp.Format("2006-01-02"), nil
+		}
+	}
+	if d, err := time.ParseDuration(duration); err == nil && d > 0 {
+		exp := time.Now().UTC().Add(d)
+		return exp.Unix(), exp.Format("2006-01-02"), nil
+	}
+	return 0, "", fmt.Errorf("invalid duration format: use YYYY-MM-DD, 365d, 8760h, never, or empty")
 }
 
 func (s *GraphQLServer) GenerateProjectTokenResolverFn(p graphql.ResolveParams) (interface{}, error) {
@@ -2524,7 +2535,7 @@ func (s *GraphQLServer) UpsertFieldToModelResolverFn(p graphql.ResolveParams) (i
 	}
 
 	if !isUpdate && fieldInfo != nil {
-		return nil, fmt.Errorf("a field with identifier '%s' already exits", identifier)
+		return nil, fmt.Errorf("a field with identifier '%s' already exists", identifier)
 	}
 
 	if fieldInfo == nil {
@@ -3227,7 +3238,7 @@ func (s *GraphQLServer) ModelFieldOperationResolverFn(p graphql.ResolveParams) (
 		}
 
 		if _fieldInfo != nil {
-			return nil, errors.New("field you are trying to duplicate already exits with this name")
+			return nil, errors.New("field you are trying to duplicate already exists with this name")
 		}
 
 		// now search for fields

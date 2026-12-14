@@ -83,6 +83,11 @@ func TestResolvePreset_CLILogin(t *testing.T) {
 	require.False(t, HasCapability(caps, CapSettingsRead))
 	require.False(t, HasCapability(caps, CapPluginsDeploy))
 	require.False(t, HasCapability(caps, CapPluginsRead))
+
+	syncCaps, err := ResolvePreset("cli_sync", nil)
+	require.NoError(t, err)
+	require.True(t, HasCapability(syncCaps, CapProjectsWrite))
+	require.True(t, HasCapability(syncCaps, CapSyncWrite))
 }
 
 func TestResolvePreset_CLIPlugin(t *testing.T) {

@@ -29,6 +29,8 @@ type RESTtoGraphResponse struct {
 	Query         string `json:"query"`
 	QueryName     string `json:"query_name"`
 	OperationName string `json:"operation_name"`
+	ModelName     string `json:"-"`
+	Action        string `json:"-"`
 	HTTPStatus    int    `json:"-"`
 }
 
@@ -265,9 +267,11 @@ func RESTtoGraphQL(c echo.Context, schema *models.ProjectSchema, rootModel strin
 	var operationName string
 	var query string
 	var payloads string
+	var action string
 
 	switch c.Request().Method {
 	case "GET":
+		action = "read"
 		operationName = fmt.Sprintf(`Get%s`, strings.Title(modelType.Name))
 		var whereStrings []string
 		if _id, ok := rest["_id"]; ok && strings.TrimSpace(_id[0]) != "" {
@@ -362,9 +366,11 @@ func RESTtoGraphQL(c echo.Context, schema *models.ProjectSchema, rootModel strin
 		_, hasID := rest["_id"]
 		creating := c.Request().Method == http.MethodPost && !hasID
 		if creating {
+			action = "create"
 			queryModelName = publicMutationField("create", modelType.Name)
 			operationName = fmt.Sprintf(`Create%s`, PascalFromAnyModelID(modelType.Name))
 		} else if hasID {
+			action = "update"
 			queryModelName = publicMutationField("update", modelType.Name)
 			operationName = fmt.Sprintf(`Update%s`, PascalFromAnyModelID(modelType.Name))
 		} else {
@@ -405,6 +411,7 @@ func RESTtoGraphQL(c echo.Context, schema *models.ProjectSchema, rootModel strin
 		query = fmt.Sprintf(`mutation %s { %s }`, operationName, query)
 		break
 	case "DELETE":
+		action = "delete"
 		queryModelName = publicMutationField("delete", modelType.Name)
 		operationName = fmt.Sprintf(`Delete%s`, PascalFromAnyModelID(modelType.Name))
 		if _id, ok := rest["_id"]; ok {
@@ -431,6 +438,8 @@ func RESTtoGraphQL(c echo.Context, schema *models.ProjectSchema, rootModel strin
 		Query:         query,
 		QueryName:     queryModelName,
 		OperationName: operationName,
+		ModelName:     modelType.Name,
+		Action:        action,
 		HTTPStatus:    status,
 	}, nil
 }

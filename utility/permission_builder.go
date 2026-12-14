@@ -36,7 +36,8 @@ func allAPIPermission() *models.APIPermission {
 	}
 }
 
-// LookupAPIPermission returns role permissions for a model id (canonical snake, legacy camel, or "*" wildcard).
+// LookupAPIPermission returns role permissions for a model id (canonical snake, legacy camel,
+// or "*" wildcard ONLY for plan-clamped tenant admins). Custom non-admin roles must list models explicitly.
 func LookupAPIPermission(role *models.Role, modelName string) (*models.APIPermission, bool) {
 	if role == nil || role.APIPermissions == nil {
 		return nil, false
@@ -47,7 +48,7 @@ func LookupAPIPermission(role *models.Role, modelName string) (*models.APIPermis
 	if ap, ok := role.APIPermissions[CamelFromAny(modelName)]; ok && ap != nil {
 		return ap, true
 	}
-	if modelName != "*" {
+	if modelName != "*" && role.PlanClamped {
 		if ap, ok := role.APIPermissions["*"]; ok && ap != nil {
 			return ap, true
 		}
@@ -526,10 +527,6 @@ func IntersectRoleWithPlan(role *models.Role, plan *models.Plan, projectModels .
 	var roleWildcardAP *models.APIPermission
 	if roleBypasses {
 		roleWildcardAP = allAPIPermission()
-	} else if role.APIPermissions != nil {
-		if ap, ok := role.APIPermissions["*"]; ok && ap != nil {
-			roleWildcardAP = ap
-		}
 	}
 
 	out := CloneRoleKeepingIdentity(role)

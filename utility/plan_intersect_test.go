@@ -150,6 +150,35 @@ func TestIntersectRoleWithPlanNonAdminDoesNotGainWildcard(t *testing.T) {
 	}
 }
 
+func TestCustomRoleWildcardDoesNotExposeUnlistedModels(t *testing.T) {
+	role := &models.Role{
+		ID: "star_reader",
+		APIPermissions: map[string]*models.APIPermission{
+			"*":    {Read: "all", Create: "none", Update: "none", Delete: "none"},
+			"post": {Read: "all", Create: "none", Update: "none", Delete: "none"},
+		},
+	}
+	if perm := EffectivePermission(role, "post"); perm.Read != "all" {
+		t.Fatalf("explicit post read = %#v, want all", perm)
+	}
+	if perm := EffectivePermission(role, "secret"); perm.Read != "none" || perm.Create != "none" {
+		t.Fatalf("unlisted model secret must be denied under custom '*' role: %#v", perm)
+	}
+	plan := &models.Plan{
+		ID: "ultra",
+		APIPermissions: map[string]*models.APIPermission{
+			"*": {Read: "all", Create: "all", Update: "all", Delete: "all"},
+		},
+	}
+	clamped := IntersectRoleWithPlan(role, plan, "post", "secret")
+	if perm := EffectivePermission(clamped, "secret"); perm.Read != "none" || perm.Create != "none" {
+		t.Fatalf("clamped non-admin custom '*' role must not gain unlisted secret: %#v", perm)
+	}
+	if perm := EffectivePermission(clamped, "post"); perm.Read != "all" {
+		t.Fatalf("clamped custom role explicit post read = %#v", perm)
+	}
+}
+
 func TestParsePlanQuotaAcceptsQuotedFallbackKey(t *testing.T) {
 	plan := &models.Plan{Quotas: map[string]models.QuotaValue{`"max_records.order"`: "500"}}
 	if err := CheckPlanRecordsQuota(plan, "order", 499); err != nil {

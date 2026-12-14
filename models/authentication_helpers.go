@@ -178,11 +178,17 @@ func RegistrationDefaultRole(p *Project) string {
 	return "none"
 }
 
-// ValidateRegistrationDefaultRole ensures a non-empty role exists on the project and is not admin.
+// ValidateRegistrationDefaultRole ensures a non-empty role exists on the project and is not admin or bootstrap login.
 func ValidateRegistrationDefaultRole(project *Project, role string) error {
 	role = strings.TrimSpace(role)
 	if role == "" {
 		return nil
+	}
+	switch strings.ToLower(role) {
+	case "login", "login_bootstrap":
+		return errors.New("default_registration_role: 'login' is reserved for pre-login bootstrap keys")
+	case "admin":
+		return errors.New("default_registration_role: admin role cannot be used as the default registration role")
 	}
 	if project == nil || project.Roles == nil {
 		return errors.New("default_registration_role: project roles not loaded")

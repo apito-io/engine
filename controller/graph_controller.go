@@ -563,6 +563,12 @@ func (g *GraphCtrl) RestToGraphQL(c echo.Context) error {
 				Code:    http.StatusBadRequest,
 			})
 		}
+		if !restActionAllowed(param.Role, builderResponse.ModelName, builderResponse.Action) {
+			return c.JSON(http.StatusForbidden, &models.HttpResponse{
+				Message: "permission denied",
+				Code:    http.StatusForbidden,
+			})
+		}
 		req := &models.GraphQLIncomingRequest{Query: builderResponse.Query, OperationName: builderResponse.OperationName}
 
 		restStart := time.Now()
@@ -682,6 +688,28 @@ func (g *GraphCtrl) PublicGraphQL(i echo.Context) error {
 		}
 	}
 	return i.JSON(http.StatusOK, res)
+}
+
+func restActionAllowed(role *models.Role, modelName, action string) bool {
+	if role == nil {
+		return false
+	}
+	perm := utility.EffectivePermission(role, modelName)
+	if perm == nil {
+		return false
+	}
+	switch action {
+	case "read":
+		return perm.Read != "" && perm.Read != "none"
+	case "create":
+		return perm.Create != "" && perm.Create != "none"
+	case "update":
+		return perm.Update != "" && perm.Update != "none"
+	case "delete":
+		return perm.Delete != "" && perm.Delete != "none"
+	default:
+		return false
+	}
 }
 
 func publicAPIOwner(cache *models.ApplicationCache) string {
@@ -848,6 +876,31 @@ func (g *GraphCtrl) exePublicGraphql(i echo.Context, req *models.GraphQLIncoming
 }
 
 func (g *GraphCtrl) GetSystemCacheInfo(i echo.Context) error {
+	if plane, _ := i.Get("auth_plane").(string); plane == "project_api_key" {
+		return i.JSON(http.StatusForbidden, &models.HttpResponse{
+			Message: "super-admin access required",
+			Code:    http.StatusForbidden,
+		})
+	}
+	if isProjectUser, _ := i.Get("is_project_user").(bool); isProjectUser {
+		return i.JSON(http.StatusForbidden, &models.HttpResponse{
+			Message: "super-admin access required",
+			Code:    http.StatusForbidden,
+		})
+	}
+	if !echoIsSuperAdmin(i) {
+		return i.JSON(http.StatusForbidden, &models.HttpResponse{
+			Message: "super-admin access required",
+			Code:    http.StatusForbidden,
+		})
+	}
+	if g == nil || g.gqlServer == nil || g.gqlServer.ProjectCache == nil {
+		return i.JSON(http.StatusServiceUnavailable, &models.HttpResponse{
+			Message: "cache unavailable",
+			Code:    http.StatusServiceUnavailable,
+		})
+	}
+
 	ctx := i.Request().Context()
 
 	list, err := g.gqlServer.ProjectCache.ListKeys(ctx)
@@ -858,7 +911,7 @@ func (g *GraphCtrl) GetSystemCacheInfo(i echo.Context) error {
 		})
 	}
 
-	return i.JSON(http.StatusBadRequest, map[string]interface{}{
+	return i.JSON(http.StatusOK, map[string]interface{}{
 		"keys": list,
 	})
 }

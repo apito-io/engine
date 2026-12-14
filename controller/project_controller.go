@@ -148,10 +148,16 @@ func (a *AuthController) ProjectCreation(c echo.Context) error {
 		ID:           projectID,
 		Name:         projectName,
 		// generate a project secret key and add default role
-		Roles: map[string]*models.Role{ // default role
+		Roles: map[string]*models.Role{ // default roles
 			"admin": {
 				SystemGenerated: true,
 				IsAdmin:         true,
+			},
+			"api": {
+				IsAdmin: false,
+			},
+			"member": {
+				IsAdmin: false,
 			},
 		},
 		Settings: &models.ProjectSettings{

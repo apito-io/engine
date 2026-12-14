@@ -43,6 +43,11 @@ func TestValidateRegistrationDefaultRole(t *testing.T) {
 	if err := ValidateRegistrationDefaultRole(project, "admin"); err == nil {
 		t.Fatal("expected error for admin role")
 	}
+	for _, reserved := range []string{"login", "LOGIN", "login_bootstrap"} {
+		if err := ValidateRegistrationDefaultRole(&Project{Roles: map[string]*Role{"login": {}, "login_bootstrap": {}}}, reserved); err == nil {
+			t.Fatalf("expected error for reserved bootstrap role %q", reserved)
+		}
+	}
 	if err := ValidateRegistrationDefaultRole(nil, "customer"); err == nil {
 		t.Fatal("expected error when project is nil")
 	}

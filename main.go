@@ -70,15 +70,23 @@ func main() {
 	// By prefixing PID to log, easy to interrupt from another process.
 	fmt.Println(fmt.Sprintf("[PID: %d]", os.Getpid()))
 
-	// Listen for the process signal to trigger the tableflip upgrade.
+	// Listen for reload (SIGHUP) and shutdown (SIGTERM/SIGINT) signals.
 	go func(_upg *tableflip.Upgrader) {
-		sig := make(chan os.Signal, 1)
-		signal.Notify(sig, syscall.SIGHUP)
-		for range sig {
-			fmt.Println("getting signal to upgrade")
-			err := _upg.Upgrade()
-			if err != nil {
-				fmt.Println(err.Error())
+		reloadSig := make(chan os.Signal, 1)
+		stopSig := make(chan os.Signal, 1)
+		signal.Notify(reloadSig, syscall.SIGHUP)
+		signal.Notify(stopSig, syscall.SIGTERM, syscall.SIGINT)
+		for {
+			select {
+			case <-reloadSig:
+				fmt.Println("getting signal to upgrade")
+				if err := _upg.Upgrade(); err != nil {
+					fmt.Println(err.Error())
+				}
+			case sig := <-stopSig:
+				log.Printf("received %s, stopping...", sig)
+				_upg.Stop()
+				return
 			}
 		}
 	}(upg)
