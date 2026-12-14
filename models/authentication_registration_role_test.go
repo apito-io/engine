@@ -21,6 +21,24 @@ func TestRegistrationDefaultRole(t *testing.T) {
 			t.Fatalf("got %q want customer", got)
 		}
 	})
+	t.Run("new project defaults to member", func(t *testing.T) {
+		p := &Project{
+			Roles: map[string]*Role{
+				"admin":  {SystemGenerated: true, IsAdmin: true},
+				"api":    {IsAdmin: false},
+				"member": {IsAdmin: false},
+			},
+			AuthenticationSettings: &AuthenticationSettings{
+				DefaultRegistrationRole: "member",
+			},
+		}
+		if got := RegistrationDefaultRole(p); got != "member" {
+			t.Fatalf("got %q want member", got)
+		}
+		if err := ValidateRegistrationDefaultRole(p, "member"); err != nil {
+			t.Fatalf("member validation failed: %v", err)
+		}
+	})
 }
 
 func TestValidateRegistrationDefaultRole(t *testing.T) {

@@ -163,6 +163,9 @@ func (a *AuthController) ProjectCreation(c echo.Context) error {
 		Settings: &models.ProjectSettings{
 			Locals: []string{"en"},
 		},
+		AuthenticationSettings: &models.AuthenticationSettings{
+			DefaultRegistrationRole: "member",
+		},
 		ProjectSecretKey: utility.RandomStringGenerator(25),
 	}
 

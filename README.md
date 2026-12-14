@@ -269,7 +269,7 @@ func main() {
 
 ### Creating Your First API
 
-1. Sign in to the Console at `http://localhost:4055/auth/login` with the email and generated password printed by `apito start` (create a project and add a model, e.g. `note`, with a `title` field).
+1. Sign in to the Console at `http://localhost:4055/auth/login` with the email and generated password printed by `apito start`. Create a project, add a model (for example `note` with a `title` field), and in **Settings → Roles → `api`** grant **Read** access on `note`.
 2. Connect the CLI and mint a non-admin project key:
 
 ```bash
@@ -277,7 +277,7 @@ apito login local --kind local
 apito key project create --name my-app --role api --project <project-id>
 ```
 
-3. Call your generated REST or GraphQL API:
+3. Call your generated REST or GraphQL API (after adding a record in **Content → note**, or grant **Create** on `note` to write via REST):
 
 ```bash
 curl -s http://localhost:5055/secured/rest/<project-id>/note \
