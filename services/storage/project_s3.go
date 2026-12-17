@@ -112,7 +112,7 @@ func BuildObjectKey(projectID, tenantID, fileType, fileID, ext string) (string, 
 }
 
 // TenantObjectPrefix returns the S3 key prefix for all objects belonging to a SaaS tenant.
-// Example: "protiva_bqyu3/01KXZ…/"
+// Example: "myproject_ab12c/01KXZ…/"
 func TenantObjectPrefix(projectID, tenantID string) (string, error) {
 	tid, err := ValidateTenantIDSegment(tenantID)
 	if err != nil {

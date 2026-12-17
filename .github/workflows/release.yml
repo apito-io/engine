@@ -64,6 +64,10 @@ jobs:
             echo "private engine import found in open_driver"
             exit 1
           fi
+          if rg -i -n 'rosna|protiva|udbhabon|kisti|suchok|prottoy' --glob '!vendor/**' --glob '!.github/**' .; then
+            echo "client name found in public tree"
+            exit 1
+          fi
 
       - name: Publish engine binary
         env:

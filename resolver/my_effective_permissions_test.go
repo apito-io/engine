@@ -22,7 +22,7 @@ func TestMyEffectivePermissionsResolverFn_returnsManagerSnapshot(t *testing.T) {
 	}
 	cache := &models.ApplicationCache{
 		Project: &models.Project{
-			ID: "protiva_xtg4d",
+			ID: "demo_xtg4d",
 			Roles: map[string]*models.Role{
 				"manager": {
 					ID: "manager",
@@ -37,7 +37,7 @@ func TestMyEffectivePermissionsResolverFn_returnsManagerSnapshot(t *testing.T) {
 			},
 		},
 		Param: &models.CommonSystemParams{
-			ProjectID:  "protiva_xtg4d",
+			ProjectID:  "demo_xtg4d",
 			UserID:     "user_1",
 			Role:       role,
 			Plan:       "free",

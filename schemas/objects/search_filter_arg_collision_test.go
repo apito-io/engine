@@ -32,7 +32,7 @@ func TestBuildWhereConditionArgument_loanInstallmentCollision(t *testing.T) {
 }
 
 func TestBuildWhereConditionArgument_EmptyNestedRepeatedDoesNotPanic(t *testing.T) {
-	// Prod Protiva shape: exam.routine.details with no children crashed public schema.
+	// Nested example shape: exam.routine.details with no children crashed public schema.
 	details := &models.FieldInfo{
 		Identifier:   "details",
 		FieldType:    "repeated",

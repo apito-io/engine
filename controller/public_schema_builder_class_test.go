@@ -14,7 +14,7 @@ import (
 	"github.com/vektah/gqlparser/v2/parser"
 )
 
-// Protiva staff codegen sends this document. Manual class create and CSV import
+// Staff codegen sends this document. Manual class create and CSV import
 // share it. If MutationType omits createClass / Class_Create_Payload is not an
 // input, import fails even when manager ACL has class.create=all.
 const createClassStaffDocument = `
@@ -99,7 +99,7 @@ func TestPublicSchemaBuilder_managerCreateClass_isInputMutation(t *testing.T) {
 	g := &GraphCtrl{cfg: &models.Config{}, gqlServer: &resolver.GraphQLServer{}}
 	cache := &models.ApplicationCache{
 		Project: &models.Project{
-			ID: "protiva_test",
+			ID: "demo_test",
 			Settings: &models.ProjectSettings{Locals: []string{"en"}},
 			Schema: &models.ProjectSchema{
 				Models: []*models.ModelType{classModel, studentModel},
@@ -115,7 +115,7 @@ func TestPublicSchemaBuilder_managerCreateClass_isInputMutation(t *testing.T) {
 			},
 		},
 		Param: &models.CommonSystemParams{
-			ProjectID: "protiva_test",
+			ProjectID: "demo_test",
 			Role: &models.Role{
 				ID: "manager",
 				APIPermissions: map[string]*models.APIPermission{

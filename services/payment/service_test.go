@@ -235,7 +235,7 @@ func TestReturnURLStaysOffThePlugin(t *testing.T) {
 	}
 	tx, err := svc.BeginCheckout(context.Background(), CheckoutInput{
 		ProjectID: "p1", Provider: "returnpay", ExpectedAmount: "10.00", Currency: "BDT",
-		ClientPlatform: "android", ReturnURL: "kisti://payment/return",
+		ClientPlatform: "android", ReturnURL: "app://payment/return",
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -252,7 +252,7 @@ func TestReturnURLStaysOffThePlugin(t *testing.T) {
 	if !strings.Contains(fmt.Sprint(args["success_url"]), "/callback/success") {
 		t.Fatalf("success_url %#v", args["success_url"])
 	}
-	if metadataString(tx, "return_url") != "kisti://payment/return" || metadataString(tx, "client_platform") != "android" {
+	if metadataString(tx, "return_url") != "app://payment/return" || metadataString(tx, "client_platform") != "android" {
 		t.Fatalf("metadata %s", tx.MetadataJSON)
 	}
 	if RedirectURL(tx) != "https://pay.example/redirect" {
@@ -266,10 +266,10 @@ func TestReturnURLStaysOffThePlugin(t *testing.T) {
 	if !strings.Contains(page, "Payment pending") || !strings.Contains(page, "Return to app") || strings.Contains(page, "eps") {
 		t.Fatalf("page %s", page)
 	}
-	if strings.Contains(page, "ZgotmplZ") || !strings.Contains(page, "kisti://payment/return") {
+	if strings.Contains(page, "ZgotmplZ") || !strings.Contains(page, "app://payment/return") {
 		t.Fatalf("app link was stripped: %s", page)
 	}
-	if !strings.Contains(page, `content="0;url=kisti://payment/return`) || strings.Contains(page, "intent://") {
+	if !strings.Contains(page, `content="0;url=app://payment/return`) || strings.Contains(page, "intent://") {
 		t.Fatalf("return must refresh to the configured url: %s", page)
 	}
 	tx.Status = StatusSucceeded
@@ -284,7 +284,7 @@ func TestReturnURLStaysOffThePlugin(t *testing.T) {
 		t.Fatalf("javascript url must be rejected before a row: %#v %v", bad, err)
 	}
 	bad, err = svc.BeginCheckout(context.Background(), CheckoutInput{
-		ProjectID: "p1", Provider: "returnpay", ClientPlatform: "web", ReturnURL: "http://suchok.example/payment/done",
+		ProjectID: "p1", Provider: "returnpay", ClientPlatform: "web", ReturnURL: "http://shop.example/payment/done",
 	})
 	if err == nil || bad != nil {
 		t.Fatalf("http url must be rejected: %#v %v", bad, err)
@@ -304,7 +304,7 @@ func TestLocalHTTPReturnURL(t *testing.T) {
 		}
 	}
 	bad := []string{
-		"http://suchok.example/payment/done",
+		"http://shop.example/payment/done",
 		"http://10.0.3.2:3057/plans/return",
 		"http://evil.localhost.example/plans/return",
 	}
@@ -328,13 +328,13 @@ func TestLocalHTTPReturnURL(t *testing.T) {
 	app := &models.PaymentTransaction{
 		ID:           "tx-app",
 		Status:       StatusSucceeded,
-		MetadataJSON: `{"return_url":"kisti://payment/return"}`,
+		MetadataJSON: `{"return_url":"app://payment/return"}`,
 	}
 	appPage := RenderResultPage(app)
 	if strings.Contains(appPage, "location.assign") || strings.Contains(appPage, "preventDefault") || strings.Contains(appPage, "intent://") {
 		t.Fatalf("app return must be the configured url, not a browser-specific link: %s", appPage)
 	}
-	if !strings.Contains(appPage, `http-equiv="refresh"`) || !strings.Contains(appPage, "kisti://payment/return") {
+	if !strings.Contains(appPage, `http-equiv="refresh"`) || !strings.Contains(appPage, "app://payment/return") {
 		t.Fatalf("app return must refresh to the configured url: %s", appPage)
 	}
 }
@@ -354,13 +354,13 @@ func TestPrepareCheckoutWaitsForProceed(t *testing.T) {
 	calls := 0
 	svc := &Service{
 		Store:        newMemStore(),
-		PublicAPIURL: "https://engine.udbhabon.com",
+		PublicAPIURL: "https://engine.example.com",
 		Exec: func(ctx context.Context, pluginID, operation string, args map[string]interface{}, reconcile bool) (map[string]interface{}, error) {
 			if operation == "review" {
 				if args["return_url"] != nil || args["metadata_json"] != nil {
 					t.Fatalf("review args include the shop return: %#v", args)
 				}
-				if args["software_name"] != "Rosna" || args["item_label"] != "Pro" || args["logo_url"] != "https://cdn.example/rosna.png" {
+				if args["software_name"] != "Acme" || args["item_label"] != "Pro" || args["logo_url"] != "https://cdn.example/acme.png" {
 					t.Fatalf("review display %#v", args)
 				}
 				if args["account_logo"] != "https://cdn.example/tenant.png" || args["seller_name"] != "Northwind" || args["provider_label"] != "Review" {
@@ -381,8 +381,8 @@ func TestPrepareCheckoutWaitsForProceed(t *testing.T) {
 	tx, err := svc.BeginCheckout(context.Background(), CheckoutInput{
 		ProjectID: "p1", Provider: "reviewpay", ProductKey: "ultra",
 		ExpectedAmount: "500.00", Currency: "BDT",
-		ClientPlatform: "web", ReturnURL: "https://demo.rosna.menu/plans",
-		MetadataJSON:  `{"software_name":"Rosna","item_label":"Pro","logo_url":"https://cdn.example/rosna.png","logo_bad":"javascript:alert(1)","seller_name":"Northwind","seller_logo":"javascript:alert(1)","account_logo":"https://cdn.example/tenant.png"}`,
+		ClientPlatform: "web", ReturnURL: "https://demo.example.com/plans",
+		MetadataJSON:  `{"software_name":"Acme","item_label":"Pro","logo_url":"https://cdn.example/acme.png","logo_bad":"javascript:alert(1)","seller_name":"Northwind","seller_logo":"javascript:alert(1)","account_logo":"https://cdn.example/tenant.png"}`,
 		DeferProvider: true,
 	})
 	if err != nil {
@@ -391,7 +391,7 @@ func TestPrepareCheckoutWaitsForProceed(t *testing.T) {
 	if calls != 0 || tx.Status != StatusCreated || RedirectURL(tx) != "" {
 		t.Fatalf("prepare called the provider: calls=%d status=%s redirect=%s", calls, tx.Status, RedirectURL(tx))
 	}
-	if metadataString(tx, "return_url") != "https://demo.rosna.menu/plans" {
+	if metadataString(tx, "return_url") != "https://demo.example.com/plans" {
 		t.Fatalf("return url %s", tx.MetadataJSON)
 	}
 	page, err := svc.RenderReview(context.Background(), "reviewpay", tx, "")
@@ -415,7 +415,7 @@ func TestPrepareCheckoutWaitsForProceed(t *testing.T) {
 	if err != nil || again.ID != started.ID || calls != 1 {
 		t.Fatalf("second proceed called the provider again: calls=%d err=%v", calls, err)
 	}
-	if got := ReviewURL("https://engine.udbhabon.com/", "eps", "proj", tx.ID); got != "https://engine.udbhabon.com/payment/eps/proj/"+tx.ID {
+	if got := ReviewURL("https://engine.example.com/", "eps", "proj", tx.ID); got != "https://engine.example.com/payment/eps/proj/"+tx.ID {
 		t.Fatal(got)
 	}
 	if ProviderBrowserURL("javascript:alert(1)") != "" {

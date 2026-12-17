@@ -243,7 +243,7 @@ var presets = []Preset{
 	{
 		ID:          "saas_tenant_ops",
 		Label:       "SaaS tenant ops (BFF)",
-		Description: "Server-only Protiva/Astro BFF catalog reads+writes (updateTenant, searchTenants). Never ship to browsers.",
+		Description: "Server-only BFF catalog reads+writes (updateTenant, searchTenants). Never ship to browsers.",
 		DefaultDays: 90,
 		Capabilities: []string{
 			CapProjectsRead, CapTenantsRead, CapTenantsWrite, CapSettingsRead, CapDataRead,

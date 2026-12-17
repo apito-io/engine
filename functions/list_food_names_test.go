@@ -32,7 +32,7 @@ func TestDeployThenActiveSourceIgnoresDraftEdit(t *testing.T) {
 		t.Fatal(err)
 	}
 	fn := &models.ApitoFunction{
-		ProjectID:    "rosna_v2_jpn6o",
+		ProjectID:    "demo_v2_ab12c",
 		Name:         "listFoodNames",
 		Source:       "export default async () => ({ foods: [] })",
 		Language:     "typescript",

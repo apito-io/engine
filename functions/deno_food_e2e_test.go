@@ -57,7 +57,7 @@ export default async function (req: Record<string, unknown>) {
 }
 `
 	fn := &models.ApitoFunction{
-		ProjectID:    "rosna_v2_jpn6o",
+		ProjectID:    "demo_v2_ab12c",
 		Name:         "listFoodNames",
 		Source:       src,
 		Language:     "typescript",

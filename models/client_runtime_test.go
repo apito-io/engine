@@ -8,7 +8,7 @@ func TestParseClientRuntimeOneKeyExtras(t *testing.T) {
 			"min_version_name":  "2.5.0",
 			"min_build_number":  float64(17),
 			"force_update":      true,
-			"store_url":         "https://play.google.com/store/apps/details?id=com.udbhabon.kisti",
+			"store_url":         "https://play.google.com/store/apps/details?id=com.example.demo",
 			"maintenance":       false,
 			"maintenance_hours": float64(0),
 			"extras": []interface{}{
@@ -60,7 +60,7 @@ func TestImportClientRuntimeFromRows(t *testing.T) {
 			"force_update":       true,
 			"system_maintenance": false,
 			"maintenance_hours":  float64(0),
-			"store_url":          "https://play.google.com/store/apps/details?id=com.udbhabon.kisti",
+			"store_url":          "https://play.google.com/store/apps/details?id=com.example.demo",
 		}},
 		[]map[string]interface{}{{
 			"platform":       "android",

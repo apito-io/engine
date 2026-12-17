@@ -194,7 +194,7 @@ func TestComposeFreelanceClientBilling(t *testing.T) {
 
 func TestComposeProjectTransfer(t *testing.T) {
 	req := &models.EmailSendRequest{
-		ProjectName:     "Kisti",
+		ProjectName:     "Acme",
 		ProjectKind:     "General backend",
 		FreelancerName:  "Apito Admin",
 		FreelancerEmail: "admin@apito.io",
@@ -203,7 +203,7 @@ func TestComposeProjectTransfer(t *testing.T) {
 		QuotaNote:       "Your Free plan is full. Upgrade to Pro before you accept.",
 	}
 	ComposeProjectTransfer(req)
-	require.Equal(t, "Accept transfer of Kisti", req.Subject)
+	require.Equal(t, "Accept transfer of Acme", req.Subject)
 	require.NotContains(t, req.Subject, "You're invited")
 	require.NotContains(t, req.HtmlBody, "Paddle")
 	require.Contains(t, req.HtmlBody, "Accept this project transfer")

@@ -84,6 +84,6 @@ func TestEffectiveRuntime(t *testing.T) {
 		RuntimeConfig: &models.ApitoFunctionRuntimeConfig{Runtime: models.FunctionRuntimeDeno},
 	}
 	require.True(t, fn.IsApitoFunctionsRuntime())
-	hc := &models.ApitoFunction{FunctionProviderID: "hc-rosna-plugin"}
+	hc := &models.ApitoFunction{FunctionProviderID: "hc-example-plugin"}
 	require.Equal(t, models.FunctionRuntimeHashicorp, hc.EffectiveRuntime())
 }

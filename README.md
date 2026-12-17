@@ -269,7 +269,7 @@ func main() {
 
 ### Creating Your First API
 
-1. Sign in to the Console at `http://localhost:4055/auth/login` with the email and generated password printed by `apito start`. Create a project and add a model (for example `note` with a `title` field), then open **Project Settings → Roles & Permissions → `api` → Edit**, set **Read** on `note` to **All records** (and **Create** to **All records** if writing via API), and save.
+1. Sign in to the Console at `http://localhost:4055/auth/login` with the email and generated password printed by `apito start`. Create a project, add a model `note` with a `title` field, and publish it under **Project Settings → Schema Changes**, then open **Project Settings → Roles & Permissions → `api` → Edit**, set **Read** on `note` to **All records** (and **Create** to **All records** if writing via API), and save.
 2. Connect the CLI and mint a non-admin project key:
 
 ```bash

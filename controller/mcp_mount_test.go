@@ -18,12 +18,12 @@ func TestMCPSystemCallDisablesCookies(t *testing.T) {
 		if c.Request().Header.Get("Authorization") != "Bearer apt_internal" {
 			return c.NoContent(http.StatusUnauthorized)
 		}
-		if c.Request().Header.Get("X-Apito-Project-Id") != "suchok_wb8ed" {
+		if c.Request().Header.Get("X-Apito-Project-Id") != "demo_wb8ed" {
 			return c.NoContent(http.StatusBadRequest)
 		}
 		return c.JSON(http.StatusOK, map[string]any{"data": map[string]any{"ok": true}})
 	})
-	raw, err := (echoSystem{echo: e}).GraphQL(context.Background(), "apt_internal", "suchok_wb8ed", "", `query { ok }`, nil)
+	raw, err := (echoSystem{echo: e}).GraphQL(context.Background(), "apt_internal", "demo_wb8ed", "", `query { ok }`, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
