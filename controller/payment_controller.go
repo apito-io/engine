@@ -2,6 +2,7 @@ package controller
 
 import (
 	"io"
+	"log"
 	"net/http"
 	"strings"
 
@@ -211,6 +212,7 @@ func (pc *PaymentController) finishCallback(c echo.Context, tx *models.PaymentTr
 	code := http.StatusOK
 	if verr != nil && (updated == nil || updated.Status != payment.StatusSucceeded) {
 		code = http.StatusBadGateway
+		logPaymentConfirmFailed(tx, updated, verr)
 	}
 	if allowHTML && payment.WantsResultHTML(c.Request().Header.Get("Accept")) {
 		return c.HTML(code, payment.RenderResultPage(updated))
@@ -219,6 +221,21 @@ func (pc *PaymentController) finishCallback(c echo.Context, tx *models.PaymentTr
 		"transaction": publicTransaction(updated),
 		"error":       errorString(verr),
 	})
+}
+
+func logPaymentConfirmFailed(before, updated *models.PaymentTransaction, err error) {
+	projectID, txID, provider, ref, status := "", "", "", "", ""
+	if before != nil {
+		projectID = before.ProjectID
+		txID = before.ID
+		provider = before.Provider
+		ref = before.ClientReference
+		status = before.Status
+	}
+	if updated != nil && updated.Status != "" {
+		status = updated.Status
+	}
+	log.Printf("[payment] confirm failed project=%s tx=%s provider=%s ref=%s status=%s err=%v", projectID, txID, provider, ref, status, err)
 }
 
 func (pc *PaymentController) dispatchCallback(c echo.Context, allowHTML bool) error {
