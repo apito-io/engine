@@ -262,7 +262,7 @@ func main() {
 | Language | Admin SDK | Plugin SDK |
 | --- | --- | --- |
 | JavaScript | [js-admin-sdk](https://github.com/apito-io/js-admin-sdk) | [js-plugin-build-sdk](https://github.com/apito-io/js-plugin-build-sdk) |
-| Go | [go-admin-sdk](https://github.com/apito-io/go-internal-sdk) | [go-apito-plugin-sdk](https://github.com/apito-io/go-apito-plugin-sdk) |
+| Go | [go-admin-sdk](https://github.com/apito-io/go-admin-sdk) | [go-apito-plugin-sdk](https://github.com/apito-io/go-apito-plugin-sdk) |
 | Flutter | [flutter_admin_sdk](https://github.com/apito-io/flutter_admin_sdk) | |
 
 ## Examples
@@ -277,7 +277,7 @@ apito login local --kind local
 apito key project create --name my-app --role api --project <project-id>
 ```
 
-3. Call your generated REST or GraphQL API (add a record in **Content → note** or grant **Create** on `note` first):
+3. Call your generated REST or GraphQL API (add a record in **Contents → note** or grant **Create** on `note` first):
 
 ```bash
 curl -s http://localhost:5055/secured/rest/<project-id>/note \
@@ -286,7 +286,7 @@ curl -s http://localhost:5055/secured/rest/<project-id>/note \
 
 ### GraphQL Subscription Example
 
-Events arrive whenever a `note` record is created, updated, or deleted (for example when an admin writes from **Content → note** or via API):
+Events arrive whenever a `note` record is created, updated, or deleted (for example when an admin writes from **Contents → note** or via API):
 
 ```graphql
 # Subscribe to record changes over graphql-transport-ws
