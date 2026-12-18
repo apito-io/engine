@@ -68,6 +68,16 @@ jobs:
             echo "client name found in public tree"
             exit 1
           fi
+          driver_ver="$(go list -m -f '{{.Version}}' github.com/apito-io/open_driver)"
+          echo "open_driver ${driver_ver}"
+          case "${driver_ver}" in
+            v1.0.4[1-9]|v1.0.[5-9]*|v1.[1-9]*|v[2-9]*) ;;
+            *) echo "open_driver pin ${driver_ver} is older than v1.0.41"; exit 1 ;;
+          esac
+          if rg -i -n 'rosna|protiva|udbhabon|kisti|suchok|prottoy' --glob '!.github/**' "$OPEN_DRIVER_DIR"; then
+            echo "client name found in open_driver module"
+            exit 1
+          fi
 
       - name: Publish engine binary
         env:

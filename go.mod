@@ -178,7 +178,7 @@ require (
 )
 
 require (
-	github.com/apito-io/open_driver v1.0.39
+	github.com/apito-io/open_driver v1.0.41
 	github.com/tetratelabs/wazero v1.9.0
 )
 
