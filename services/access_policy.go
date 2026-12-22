@@ -301,8 +301,6 @@ var systemGraphQLFieldAliases = map[string]string{
 	"listPartnerSlots":               authz.CapTenantsRead,
 	"listPartnerTenantPrograms":      authz.CapTenantsRead,
 	"listSubscriptionChangeRequests": authz.CapTenantsRead,
-	"listPartnerCustomerLeads":       authz.CapTenantsRead,
-	"listPartnerZones":               authz.CapTenantsRead,
 	"listPartnerTargetReviews":       authz.CapTenantsRead,
 	"listPartnerProgramMembers":      authz.CapTenantsRead,
 	"checkPartnerDeal":               authz.CapTenantsRead,

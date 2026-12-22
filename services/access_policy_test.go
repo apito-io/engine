@@ -183,8 +183,6 @@ func TestSystemGraphQLCapabilityBindingsCoverExtendedSystemRoots(t *testing.T) {
 		"listPartnerSlots",
 		"listPartnerTenantPrograms",
 		"listSubscriptionChangeRequests",
-		"listPartnerCustomerLeads",
-		"listPartnerZones",
 		"listPartnerTargetReviews",
 		"listPartnerProgramMembers",
 		"checkPartnerDeal",
