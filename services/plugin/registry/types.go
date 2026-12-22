@@ -94,4 +94,10 @@ type MergedPlugin struct {
 	Compatible        bool   `json:"compatible"`
 	PlatformSupported bool   `json:"platform_supported"`
 	BlockedReason     string `json:"blocked_reason,omitempty"`
+	// Source is catalog or local for installed plugins.
+	Source string `json:"source,omitempty"`
+	// InstalledManifest is the installed plugin's own name and description.
+	InstalledManifest *InstalledManifest `json:"installed_manifest,omitempty"`
+	// LocalNewer: the installed version is newer than the catalog's (a local build).
+	LocalNewer bool `json:"local_newer"`
 }

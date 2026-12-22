@@ -2,7 +2,6 @@
 package controller
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -473,100 +472,9 @@ func (pc *PluginV2Controller) GetPluginStatus(c echo.Context) error {
 }
 
 func (pc *PluginV2Controller) stopPlugin(pluginID string) error {
-	pluginCache := pc.Server.TryGetPlugin(pluginID)
-	if pluginCache == nil {
-		return nil // Plugin is not loaded
-	}
-
-	if pluginCache.Client != nil {
-		pluginCache.Client.Kill()
-	}
-
-	// Remove from cache
-	pc.Server.RemoveHashiCorpPlugin(pluginID)
-
-	// Remove from installed plugin list
-	pc.Server.RemoveInstalledHCPlugin(pluginID)
-
-	return nil
+	return pc.Server.StopHashiCorpPlugin(pluginID)
 }
 
 func (pc *PluginV2Controller) hotReloadPlugin(pluginID string) (string, error) {
-	// Check if plugin monitor is available
-	if pc.Server.PluginMonitor == nil {
-		return "", fmt.Errorf("plugin monitor is not initialized")
-	}
-
-	// Check if plugin exists in cache
-	plugin := pc.Server.TryGetPlugin(pluginID)
-
-	// If plugin not found in cache, try to load it from registry
-	if plugin == nil {
-		fmt.Printf("🔍 [PLUGIN-V2] Plugin %s not found in cache, attempting to load from registry...\n", pluginID)
-
-		// Load plugin registry to get configuration
-		_hashiCorpPlugins, err := pluginService.LoadHashiCorpPluginRegistry(pc.Server.Cfg)
-		if err != nil {
-			return "", fmt.Errorf("failed to load plugin registry: %w", err)
-		}
-
-		pluginDetails, exists := _hashiCorpPlugins[pluginID]
-		if !exists {
-			return "", fmt.Errorf("plugin %s not found in registry", pluginID)
-		}
-
-		// Check if plugin is enabled before loading
-		if !pluginDetails.Enable {
-			return "registered_but_disabled", nil
-		}
-
-		// Attempt to load the plugin
-		pluginDir := filepath.Join(pc.Server.Cfg.PluginPath, pluginID)
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-
-		fmt.Printf("🚀 [PLUGIN-V2] Loading plugin %s from directory: %s\n", pluginID, pluginDir)
-
-		_, err = pc.Server.LoadHashiCorpPlugin(ctx, pluginDir, pluginDetails)
-		if err != nil {
-			return "", fmt.Errorf("failed to load plugin %s: %w", pluginID, err)
-		}
-
-		// Register plugin with monitor for health tracking
-		if pc.Server.PluginMonitor != nil {
-			pc.Server.PluginMonitor.RegisterPlugin(pluginID)
-		}
-
-		fmt.Printf("✅ [PLUGIN-V2] Successfully loaded plugin %s (version: %s)\n",
-			pluginID, pluginDetails.Version)
-
-		return "loaded", nil
-	}
-
-	// Plugin exists in cache, check if it's enabled
-	if !plugin.PluginConfigurations.Enable {
-		return "registered_but_disabled", nil
-	}
-
-	// Use plugin monitor's restart function for efficient restart
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-
-	fmt.Printf("🔄 [PLUGIN-V2] Initiating hot reload for plugin: %s\n", pluginID)
-
-	err := pc.Server.PluginMonitor.RestartPlugin(ctx, pluginID)
-	if err != nil {
-		return "", fmt.Errorf("failed to restart plugin via monitor: %w", err)
-	}
-
-	// Verify the plugin was successfully reloaded
-	reloadedPlugin := pc.Server.TryGetPlugin(pluginID)
-	if reloadedPlugin == nil {
-		return "", fmt.Errorf("plugin %s was not found after restart", pluginID)
-	}
-
-	fmt.Printf("🔄 [PLUGIN-V2] Successfully hot reloaded plugin %s (version: %s)\n",
-		pluginID, reloadedPlugin.PluginConfigurations.Version)
-
-	return "reloaded", nil
+	return pc.Server.StartHashiCorpPlugin(pluginID)
 }

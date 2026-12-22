@@ -2,10 +2,9 @@ package resolver
 
 import (
 	"context"
-	"fmt"
-	"log"
 	"strings"
 
+	"github.com/apito-io/engine/events"
 	"github.com/apito-io/engine/models"
 	pluginService "github.com/apito-io/engine/services/plugin"
 )
@@ -17,106 +16,62 @@ var defaultOrderModels = map[string]struct{}{
 	"invoices": {},
 }
 
-// NotifyEventSinkPlugins fans document/auth/error events to activated
-// system.events plugins. Best-effort: never fails the caller.
+// legacySinkEventTypes maps the old system.events names to typed events.
+var legacySinkEventTypes = map[string]string{
+	"signup": events.UserSignedUp,
+	"error":  events.ErrorRaised,
+}
+
+// NotifyEventSinkPlugins publishes an event under its old system.events name.
+//
+// Deprecated: publish a typed event with PublishProjectEvent. Plugins that still declare only
+// system.events receive these through the event hub with their old names and payloads.
 func (s *GraphQLServer) NotifyEventSinkPlugins(ctx context.Context, projectID, event string, payload map[string]interface{}) {
-	if s == nil || s.ProjectCache == nil {
+	if s == nil || projectID == "" || event == "" {
 		return
 	}
-	if projectID == "" || event == "" {
-		return
-	}
-	if ctx == nil {
-		ctx = context.Background()
-	}
-	detached := context.WithoutCancel(ctx)
-	go func() {
-		defer func() {
-			if rec := recover(); rec != nil {
-				log.Printf("event sink panic: %v", rec)
-			}
-		}()
-		s.dispatchEventSink(detached, projectID, event, payload)
-	}()
-}
-
-func (s *GraphQLServer) dispatchEventSink(ctx context.Context, projectID, event string, payload map[string]interface{}) {
-	project, err := s.LoadProjectCache(ctx, projectID)
-	if err != nil || project == nil {
-		return
-	}
-	for _, p := range project.Plugins {
-		if p == nil || !isSavedPluginActivated(p) {
-			continue
-		}
-		if !pluginService.HasCapability(p.ID, pluginService.CapEventSink) {
-			continue
-		}
-		s.executePluginEventSink(ctx, p.ID, projectID, event, payload)
-	}
-}
-
-func (s *GraphQLServer) executePluginEventSink(ctx context.Context, pluginID, projectID, event string, payload map[string]interface{}) {
-	plugin := s.tryGetPluginNoBlock(pluginID)
-	if plugin == nil {
-		return
-	}
-	rpcClient, err := plugin.Client.Client()
-	if err != nil {
-		log.Printf("event sink rpc %s: %v", pluginID, err)
-		return
-	}
-	raw, err := rpcClient.Dispense(plugin.PluginConfigurations.ExportedVariable)
-	if err != nil {
-		log.Printf("event sink dispense %s: %v", pluginID, err)
-		return
-	}
-	loadedPlugin, ok := raw.(*pluginService.HashiCorpNormalPluginGRPC)
+	typ, ok := legacySinkEventTypes[strings.ToLower(strings.TrimSpace(event))]
 	if !ok {
 		return
 	}
-	args := map[string]interface{}{
-		"event": event,
-	}
-	if payload != nil {
-		args["payload"] = payload
-	}
-	contextData := s.pluginExecuteContext(ctx, pluginID, projectID)
-	if _, err := loadedPlugin.Execute(ctx, "event_sink", "function", args, contextData); err != nil {
-		log.Printf("event sink execute %s: %v", pluginID, err)
-	}
+	s.PublishProjectEvent(ctx, typ, projectID, payload)
 }
 
+// notifyDocumentEventSink publishes document.created|updated|deleted for a saved record.
+// node is the saved record; deletes pass the removed record. PublishEvent turns it into JSON
+// values the same way realtime clients receive it.
 func (s *GraphQLServer) notifyDocumentEventSink(ctx context.Context, projectID, model, changeEvent, id string, node interface{}) {
 	if projectID == "" || model == "" {
 		return
 	}
-	payload := map[string]interface{}{
-		"model":        model,
-		"change_event": changeEvent,
-		"id":           id,
-		"document":     nodeToMap(node),
+	typ := documentEventType(changeEvent)
+	if typ == "" {
+		return
 	}
-	s.NotifyEventSinkPlugins(ctx, projectID, "publish", payload)
-	if isOrderModelName(model) {
-		s.NotifyEventSinkPlugins(ctx, projectID, "order", payload)
+	s.PublishProjectEvent(ctx, typ, projectID, map[string]interface{}{
+		"model":    model,
+		"change":   changeEvent,
+		"id":       id,
+		"document": node,
+	})
+}
+
+func documentEventType(changeEvent string) string {
+	switch strings.ToUpper(strings.TrimSpace(changeEvent)) {
+	case "CREATED", "CREATE":
+		return events.DocumentCreated
+	case "UPDATED", "UPDATE":
+		return events.DocumentUpdated
+	case "DELETED", "DELETE":
+		return events.DocumentDeleted
 	}
+	return ""
 }
 
 func isOrderModelName(model string) bool {
 	key := strings.ToLower(strings.TrimSpace(model))
 	_, ok := defaultOrderModels[key]
 	return ok
-}
-
-func nodeToMap(node interface{}) interface{} {
-	if node == nil {
-		return nil
-	}
-	if m, ok := node.(map[string]interface{}); ok {
-		return m
-	}
-	return fmt.Sprintf("%v", node)
 }
 
 func activatedEventSinkIDs(project *models.Project) []string {

@@ -17,4 +17,5 @@ const (
 	DatabaseAssetKindSystem  = "system"
 	DatabaseAssetKindProject = "project"
 	DatabaseAssetKindTenant  = "tenant"
+	DatabaseAssetKindPlugin  = "plugin" // a plugin's own SQLite file in its data folder
 )

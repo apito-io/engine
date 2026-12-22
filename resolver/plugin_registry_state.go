@@ -67,6 +67,15 @@ func (s *GraphQLServer) mergePluginSystemFields(pluginID string, queries, mutati
 	}
 }
 
+// IsPluginSystemField reports whether a plugin registered this system field
+// (kind is "query" or "mutation").
+func (s *GraphQLServer) IsPluginSystemField(kind, name string) bool {
+	s.systemFieldsMu.RLock()
+	defer s.systemFieldsMu.RUnlock()
+	_, ok := s.systemFieldOwners[kind+":"+name]
+	return ok
+}
+
 // mergeOwnedFieldsLocked returns a new map with incoming merged into current
 // following first-owner-wins. systemFieldsMu must be held for writing.
 func (s *GraphQLServer) mergeOwnedFieldsLocked(pluginID, kind string, current, incoming graphql.Fields) graphql.Fields {

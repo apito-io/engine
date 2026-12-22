@@ -8,6 +8,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/apito-io/engine/authz"
 	"github.com/apito-io/engine/services"
 	pluginService "github.com/apito-io/engine/services/plugin"
 	"github.com/apito-io/types/protobuff"
@@ -136,6 +137,13 @@ func requestedPluginProjectID(c echo.Context) string {
 	return strings.TrimSpace(c.QueryParam("project_id"))
 }
 
+// workspacePluginCaller: a signed-in caller with no project, calling a system
+// plugin's route without naming a project.
+func workspacePluginCaller(workspaceLevel bool, session, user, requested string) bool {
+	return workspaceLevel && strings.TrimSpace(session) == "" &&
+		strings.TrimSpace(user) != "" && strings.TrimSpace(requested) == ""
+}
+
 func enforcePluginRESTProjectMatch(session, requested string) error {
 	session = strings.TrimSpace(session)
 	requested = strings.TrimSpace(requested)
@@ -152,7 +160,10 @@ func (s *GraphQLServer) guardPluginREST(c echo.Context, pluginID string, route *
 	if pluginRESTAccess(pluginID, route) == pluginRESTAccessPublic {
 		return s.guardPublicPluginREST(c, pluginID, route)
 	}
-	return s.guardProtectedPluginREST(c)
+	if err := s.guardProtectedPluginREST(c, isSystemOnlyRESTPlugin(pluginID)); err != nil || c.Response().Committed {
+		return err
+	}
+	return enforcePluginRESTCapability(c, pluginID, route)
 }
 
 func (s *GraphQLServer) guardPublicPluginREST(c echo.Context, pluginID string, route *protobuff.ThirdPartyRESTApi) error {
@@ -176,7 +187,11 @@ func (s *GraphQLServer) guardPublicPluginREST(c echo.Context, pluginID string, r
 	return nil
 }
 
-func (s *GraphQLServer) guardProtectedPluginREST(c echo.Context) error {
+// guardProtectedPluginREST signs the caller in. A project plugin's routes need a
+// project session; a system plugin's routes (workspaceLevel) also take a signed-in
+// caller with no project selected. A project that is named must still match the
+// session and the token's project grant.
+func (s *GraphQLServer) guardProtectedPluginREST(c echo.Context, workspaceLevel bool) error {
 	if s == nil || s.ApitoTokenService == nil {
 		return c.JSON(http.StatusUnauthorized, map[string]interface{}{
 			"error": errPluginRESTUnauthenticated.Error(),
@@ -185,6 +200,10 @@ func (s *GraphQLServer) guardProtectedPluginREST(c echo.Context) error {
 	}
 	err := s.ApitoTokenService.ApitoTokenHandler(func(c echo.Context) error {
 		session, _ := c.Get("project").(string)
+		user, _ := c.Get("user").(string)
+		if workspacePluginCaller(workspaceLevel, session, user, requestedPluginProjectID(c)) {
+			return nil
+		}
 		if matchErr := enforcePluginRESTProjectMatch(session, requestedPluginProjectID(c)); matchErr != nil {
 			code := http.StatusUnauthorized
 			if errors.Is(matchErr, errPluginRESTProjectMismatch) {
@@ -250,4 +269,86 @@ func sanitizePublicPluginResult(result interface{}) interface{} {
 	default:
 		return result
 	}
+}
+
+// registerPluginFieldCapabilities records the capabilities a system plugin's
+// manifest declares for its GraphQL fields, under their system schema keys, so
+// apt_ access tokens holding them can call those fields.
+func registerPluginFieldCapabilities(pluginID string) {
+	if !pluginService.HasCapability(pluginID, pluginService.CapSystemGraphQL) {
+		services.ClearPluginSystemFieldCapabilities(pluginID)
+		return
+	}
+	declared := pluginService.GraphQLCapabilities(pluginID)
+	fields := make(map[string]string, len(declared))
+	for name, capability := range declared {
+		fields[DEFAULT_INTERNAL_PREFIX+"_"+name] = capability
+	}
+	services.SetPluginSystemFieldCapabilities(pluginID, fields)
+}
+
+var errPluginRESTCallerNotAllowed = errors.New("this endpoint is for console members and access tokens")
+
+// enforcePluginRESTCapability applies the capability a manifest declares on a
+// protected route, after the caller is authenticated: an apt_ access token must
+// hold it (always enforced, like the project grant above), project API keys and
+// app users are refused, console members pass.
+func enforcePluginRESTCapability(c echo.Context, pluginID string, route *protobuff.ThirdPartyRESTApi) error {
+	if route == nil {
+		return nil
+	}
+	capability := pluginService.RESTCapability(pluginID, route.Method, route.Path)
+	if capability == "" {
+		return nil
+	}
+	switch pluginRESTCallerKind(c) {
+	case pluginCallerAccessToken:
+		p := services.PrincipalFromEcho(c)
+		if p != nil && authz.HasCapability(p.Capabilities, capability) {
+			return nil
+		}
+		return c.JSON(http.StatusForbidden, map[string]interface{}{
+			"error": (&services.CapabilityDeniedError{Capability: capability}).Error(),
+			"code":  http.StatusForbidden,
+		})
+	case pluginCallerConsoleMember:
+		return nil
+	default:
+		return c.JSON(http.StatusForbidden, map[string]interface{}{
+			"error": errPluginRESTCallerNotAllowed.Error(),
+			"code":  http.StatusForbidden,
+		})
+	}
+}
+
+// Caller kinds passed to plugins as context caller_kind.
+const (
+	pluginCallerConsoleMember = "console_member"
+	pluginCallerAccessToken   = "access_token"
+	pluginCallerAPIKey        = "api_key"
+	pluginCallerAppUser       = "app_user"
+)
+
+func pluginRESTCallerKind(c echo.Context) string {
+	if c == nil {
+		return ""
+	}
+	plane, _ := c.Get("auth_plane").(string)
+	switch plane {
+	case "access_token":
+		if services.PrincipalFromEcho(c) != nil {
+			return pluginCallerAccessToken
+		}
+		return ""
+	case "project_api_key":
+		return pluginCallerAPIKey
+	}
+	if isProjectUser, _ := c.Get("is_project_user").(bool); isProjectUser {
+		return pluginCallerAppUser
+	}
+	switch plane {
+	case "console_session", "id_token_bearer":
+		return pluginCallerConsoleMember
+	}
+	return ""
 }

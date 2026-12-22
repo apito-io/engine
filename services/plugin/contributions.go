@@ -15,6 +15,7 @@ type Contributions struct {
 	UI      *UIContribution              `json:"ui,omitempty" yaml:"ui,omitempty"`
 	Fields  []FieldContribution          `json:"fields,omitempty" yaml:"fields,omitempty"`
 	Payment *PaymentProviderContribution `json:"payment,omitempty" yaml:"payment,omitempty"`
+	Events  *EventsContribution          `json:"events,omitempty" yaml:"events,omitempty"`
 }
 
 // APIContribution describes GraphQL, REST, and events.
@@ -32,6 +33,9 @@ type APIOperation struct {
 	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 	Args        string `json:"args,omitempty" yaml:"args,omitempty"`
 	Returns     string `json:"returns,omitempty" yaml:"returns,omitempty"`
+	// Capability (an access-token capability id such as settings.write) opens a system
+	// field to apt_ access tokens that hold it. Without one, access tokens can't call it.
+	Capability string `json:"capability,omitempty" yaml:"capability,omitempty"`
 }
 
 // RESTOperation is one REST endpoint.
@@ -41,6 +45,9 @@ type RESTOperation struct {
 	Description string `json:"description,omitempty" yaml:"description,omitempty"`
 	// Access is protected (default) or public. Query project_id never changes this.
 	Access string `json:"access,omitempty" yaml:"access,omitempty"`
+	// Capability, when set, limits the route to console members and apt_ access tokens
+	// that hold it; project API keys and app users get 403. Only on protected routes.
+	Capability string `json:"capability,omitempty" yaml:"capability,omitempty"`
 }
 
 // UIContribution describes console routes, nav, and settings.
@@ -120,6 +127,20 @@ func SetPluginContributions(id string, c *Contributions) error {
 		return nil
 	}
 	copied := c.Clone()
+	if err := ValidateAPICapabilities(copied.API); err != nil {
+		delete(contribIndex, id)
+		capMu.Unlock()
+		UnregisterPaymentProvider(id)
+		return err
+	}
+	if copied.Events != nil {
+		if err := ValidateEventsContribution(copied.Events); err != nil {
+			delete(contribIndex, id)
+			capMu.Unlock()
+			UnregisterPaymentProvider(id)
+			return err
+		}
+	}
 	contribIndex[id] = copied
 	capMu.Unlock()
 	if copied.Payment == nil {
@@ -183,16 +204,19 @@ func MergeContributions(declared *Contributions, snap *RuntimeAPISnapshot, defau
 		if declared.Payment != nil {
 			out.Payment = clonePayment(declared.Payment)
 		}
+		if declared.Events != nil {
+			out.Events = cloneEvents(declared.Events)
+		}
 	}
 	if snap != nil && !snap.empty() {
 		if out.API == nil {
 			out.API = &APIContribution{}
 		}
 		if len(snap.Queries) > 0 {
-			out.API.Queries = cloneOps(snap.Queries)
+			out.API.Queries = overlayOpCapabilities(cloneOps(snap.Queries), out.API.Queries)
 		}
 		if len(snap.Mutations) > 0 {
-			out.API.Mutations = cloneOps(snap.Mutations)
+			out.API.Mutations = overlayOpCapabilities(cloneOps(snap.Mutations), out.API.Mutations)
 		}
 		if len(snap.REST) > 0 {
 			prev := []RESTOperation{}
@@ -246,6 +270,13 @@ func NormalizeContributions(c *Contributions) *Contributions {
 	if out.API != nil {
 		for i := range out.API.REST {
 			out.API.REST[i].Access = normalizeRESTAccess(out.API.REST[i].Access)
+			out.API.REST[i].Capability = strings.TrimSpace(out.API.REST[i].Capability)
+		}
+		for i := range out.API.Queries {
+			out.API.Queries[i].Capability = strings.TrimSpace(out.API.Queries[i].Capability)
+		}
+		for i := range out.API.Mutations {
+			out.API.Mutations[i].Capability = strings.TrimSpace(out.API.Mutations[i].Capability)
 		}
 	}
 	if out.API != nil && out.API.Scope != "" {
@@ -257,6 +288,7 @@ func NormalizeContributions(c *Contributions) *Contributions {
 		}
 	}
 	out.Payment = NormalizePaymentContribution(out.Payment)
+	out.Events = NormalizeEventsContribution(out.Events)
 	return out
 }
 
@@ -327,7 +359,7 @@ func (c *Contributions) Empty() bool {
 	if c.UI != nil && (c.UI.Available || len(c.UI.Routes) > 0 || len(c.UI.Navigation) > 0 || len(c.UI.Settings) > 0) {
 		return false
 	}
-	if c.Payment != nil {
+	if c.Payment != nil || c.Events != nil {
 		return false
 	}
 	return len(c.Fields) == 0
@@ -343,6 +375,7 @@ func (c *Contributions) Clone() *Contributions {
 		UI:      c.UI.clone(),
 		Fields:  cloneFields(c.Fields),
 		Payment: clonePayment(c.Payment),
+		Events:  cloneEvents(c.Events),
 	}
 	return out
 }
@@ -429,18 +462,29 @@ func restAccessFromSchema(schema *structpb.Struct) string {
 }
 
 func overlayRESTAccess(runtime, declared []RESTOperation) []RESTOperation {
-	by := map[string]string{}
+	by := map[string]RESTOperation{}
 	for _, d := range declared {
-		if d.Access == "" {
-			continue
-		}
-		by[strings.ToUpper(d.Method)+" "+d.Path] = d.Access
+		by[strings.ToUpper(d.Method)+" "+d.Path] = d
 	}
 	for i := range runtime {
-		if runtime[i].Access != "" {
-			continue
+		d := by[strings.ToUpper(runtime[i].Method)+" "+runtime[i].Path]
+		if runtime[i].Access == "" {
+			runtime[i].Access = d.Access
 		}
-		runtime[i].Access = by[strings.ToUpper(runtime[i].Method)+" "+runtime[i].Path]
+		// The capability comes from the manifest only; a plugin can't widen it at runtime.
+		runtime[i].Capability = d.Capability
+	}
+	return runtime
+}
+
+// overlayOpCapabilities copies manifest capabilities onto runtime GraphQL operations by name.
+func overlayOpCapabilities(runtime, declared []APIOperation) []APIOperation {
+	by := map[string]string{}
+	for _, d := range declared {
+		by[d.Name] = d.Capability
+	}
+	for i := range runtime {
+		runtime[i].Capability = by[runtime[i].Name]
 	}
 	return runtime
 }

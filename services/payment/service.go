@@ -47,6 +47,25 @@ func SetOnSettled(fn SettledFunc) {
 	settledHook.Store(fn)
 }
 
+// StatusListener hears about a transaction whose status changed, after the change is saved and
+// fulfillment succeeded. It is notification only: it cannot fail or change the payment.
+type StatusListener func(ctx context.Context, before, after *models.PaymentTransaction)
+
+var statusListener atomic.Value
+
+// SetStatusListener registers the process-wide status listener (nil clears it).
+func SetStatusListener(fn StatusListener) {
+	statusListener.Store(fn)
+}
+
+func notifyStatusChange(ctx context.Context, before, after *models.PaymentTransaction) {
+	fn, _ := statusListener.Load().(StatusListener)
+	if fn == nil || before == nil || after == nil || before.Status == after.Status {
+		return
+	}
+	fn(ctx, before, after)
+}
+
 func currentSettledHook() SettledFunc {
 	fn, _ := settledHook.Load().(SettledFunc)
 	return fn
@@ -460,6 +479,7 @@ func (s *Service) ApplyVerification(ctx context.Context, tx *models.PaymentTrans
 			return tx, err
 		}
 	}
+	notifyStatusChange(ctx, &before, tx)
 	return tx, nil
 }
 

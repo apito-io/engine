@@ -71,6 +71,25 @@ func TestEnforcePluginRESTProjectMatch(t *testing.T) {
 	}
 }
 
+func TestWorkspacePluginCaller(t *testing.T) {
+	cases := []struct {
+		workspace                bool
+		session, user, requested string
+		want                     bool
+	}{
+		{true, "", "u1", "", true},    // system plugin, signed in, no project
+		{false, "", "u1", "", false},  // project plugin needs a project
+		{true, "", "", "", false},     // not signed in
+		{true, "", "u1", "p1", false}, // a named project must still match the session
+		{true, "p1", "u1", "", false}, // has a project: the normal checks run
+	}
+	for i, tc := range cases {
+		if got := workspacePluginCaller(tc.workspace, tc.session, tc.user, tc.requested); got != tc.want {
+			t.Fatalf("case %d: got %v", i, got)
+		}
+	}
+}
+
 func TestGuardProtectedPluginRESTRequiresAuthentication(t *testing.T) {
 	e := echo.New()
 	req := httptest.NewRequest(http.MethodGet, "/plugin/hc-cloudinary-plugin/assets", nil)
@@ -78,7 +97,7 @@ func TestGuardProtectedPluginRESTRequiresAuthentication(t *testing.T) {
 	c := e.NewContext(req, rec)
 
 	s := &GraphQLServer{}
-	if err := s.guardProtectedPluginREST(c); err != nil {
+	if err := s.guardProtectedPluginREST(c, true); err != nil {
 		t.Fatal(err)
 	}
 	if rec.Code != http.StatusUnauthorized {

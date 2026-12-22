@@ -309,6 +309,10 @@ type Config struct {
 	// encode tenant policy here.
 	RealtimeBroadcastAuthHook func(ctx context.Context, channel, op string) error `env:"-"`
 
+	// EventTenantHook returns the tenant of the request that raised a plugin
+	// event, for the event's tenant_id. Nil, or an empty result, leaves it empty.
+	EventTenantHook func(ctx context.Context) string `env:"-"`
+
 	// NamingV2ArangoPerModelCollections is used when applying Arango naming V2 physical migration:
 	// true means one document collection per model layout; false uses a single p_{projectId} bucket.
 	NamingV2ArangoPerModelCollections func(ctx context.Context, project *Project) bool `env:"-"`

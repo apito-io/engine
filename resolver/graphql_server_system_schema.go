@@ -712,6 +712,9 @@ func (s *GraphQLServer) BuildServerQueriesAndMutations() {
 				Resolve: server.SwitchProjectResolverFn,
 			},*/
 	}
+	for name, field := range pluginEventQueryFields(s) {
+		queries[name] = field
+	}
 	if s.Cfg != nil && s.Cfg.SchemaRootExtensionHook != nil {
 		s.Cfg.SchemaRootExtensionHook(queries, nil)
 	}
@@ -1849,6 +1852,9 @@ func (s *GraphQLServer) BuildServerQueriesAndMutations() {
 			},
 			Resolve: s.ReconcileCommonModelsResolverFn,
 		},
+	}
+	for name, field := range pluginEventMutationFields(s) {
+		mutations[name] = field
 	}
 	if s.Cfg != nil && s.Cfg.SchemaRootExtensionHook != nil {
 		s.Cfg.SchemaRootExtensionHook(nil, mutations)

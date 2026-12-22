@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 
+	"github.com/apito-io/engine/events"
 	"github.com/apito-io/engine/models"
 )
 
@@ -58,6 +59,11 @@ func (s *GraphQLServer) EmitPluginStatusChanged(ctx context.Context, pluginID, s
 		Type:    models.SystemEventPluginStatusChanged,
 		Message: string(body),
 	})
+	ev := events.New(events.PluginStatusChanged, map[string]interface{}{
+		"plugin_id": pluginID, "status": status, "reason": reason,
+	})
+	s.PublishEvent(ctx, ev)
+	s.pluginEvents.requestSync()
 }
 
 // EmitProjectLifecycle notifies the project owner of create/update events.
@@ -75,4 +81,11 @@ func (s *GraphQLServer) EmitProjectLifecycle(ctx context.Context, userID, projec
 		UserID:    userID,
 		Message:   string(body),
 	})
+	evType := events.ProjectUpdated
+	if eventType == models.SystemEventProjectCreated {
+		evType = events.ProjectCreated
+	}
+	ev := events.New(evType, map[string]interface{}{"project_id": projectID, "project_name": projectName})
+	ev.ProjectID, ev.Actor = projectID, userID
+	s.PublishEvent(ctx, ev)
 }

@@ -192,7 +192,20 @@ func (pc *PluginV2Controller) localInstalled() map[string]registry.InstalledInfo
 		return out
 	}
 	for id, details := range plugins {
-		info := registry.InstalledInfo{Version: details.Version, Health: "stopped"}
+		info := registry.InstalledInfo{
+			Version: details.Version,
+			Health:  "stopped",
+			Source:  registry.SourceLocal,
+			Manifest: &registry.InstalledManifest{
+				Name:        details.GetTitle(),
+				Description: details.GetDescription(),
+				Icon:        details.GetIcon(),
+				Author:      details.GetAuthor(),
+			},
+		}
+		if rec, err := registry.ReadInstallRecord(pc.Server.Cfg.PluginPath, id); err == nil && rec != nil && rec.State != "uninstalled" {
+			info.Source = registry.SourceCatalog
+		}
 		if cache := pc.Server.TryGetPlugin(id); cache != nil {
 			if cache.Client != nil && !cache.Client.Exited() {
 				info.Health = "loaded"

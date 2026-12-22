@@ -162,6 +162,9 @@ var systemGraphQLFieldAliases = map[string]string{
 	"listPluginIds":                       authz.CapPluginsRead,
 	"getSystemPlugins":                    authz.CapPluginsRead,
 	"getProjectPlugins":                   authz.CapPluginsRead,
+	"pluginEventTypes":                    authz.CapPluginsRead,
+	"pluginEvents":                        authz.CapPluginsRead,
+	"pluginEventFailureCounts":            authz.CapPluginsRead,
 	"getSingleData":                       authz.CapDatabaseRead,
 	"getModelData":                        authz.CapDatabaseRead,
 	"searchSystemUsers":                   authz.CapMembersRead,
@@ -176,6 +179,9 @@ var systemGraphQLFieldAliases = map[string]string{
 	"send":                                authz.CapSettingsWrite,
 	"upsertPlugin":                        authz.CapPluginsWrite,
 	"removeProjectSpecificPlugin":         authz.CapPluginsWrite,
+	"retryPluginEvents":                   authz.CapPluginsWrite,
+	"discardPluginEvents":                 authz.CapPluginsWrite,
+	"sendPluginTestEvent":                 authz.CapPluginsWrite,
 	"createWebHook":                       authz.CapSettingsWrite,
 	"deleteWebHook":                       authz.CapSettingsWrite,
 	"updateProjectAuthenticationSettings": authz.CapSettingsWrite,
@@ -311,10 +317,6 @@ var systemGraphQLFieldAliases = map[string]string{
 	"createPartnerPayout":            authz.CapTenantsWrite,
 	"setPartnerPayoutStatus":         authz.CapTenantsWrite,
 	"adjustPartnerCommission":        authz.CapTenantsWrite,
-	"registerPartnerLead":            authz.CapTenantsWrite,
-	"updatePartnerLead":              authz.CapTenantsWrite,
-	"setPartnerZone":                 authz.CapTenantsWrite,
-	"deletePartnerZone":              authz.CapTenantsWrite,
 	"decidePartnerTargetReview":      authz.CapTenantsWrite,
 	"runPartnerProgramCycle":         authz.CapTenantsWrite,
 	"createTenantInvoicePaymentLink": authz.CapTenantsWrite,
@@ -354,6 +356,12 @@ func systemGraphQLCapabilityForField(fieldName string) (string, bool) {
 		}
 	}
 	if cap, ok := systemGraphQLFieldAliases[fieldName]; ok {
+		return cap, true
+	}
+	if cap, ok := extraSystemFieldCapability(fieldName); ok {
+		return cap, true
+	}
+	if cap, ok := pluginSystemFieldCapability(fieldName); ok {
 		return cap, true
 	}
 	return "", false

@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -17,7 +18,9 @@ import (
 	"time"
 
 	"github.com/apito-io/engine/models"
+	"github.com/apito-io/engine/services"
 	pluginService "github.com/apito-io/engine/services/plugin"
+	"github.com/apito-io/engine/utility"
 	"github.com/apito-io/types/protobuff"
 	"github.com/hashicorp/go-hclog"
 	hcplugin "github.com/hashicorp/go-plugin"
@@ -45,6 +48,31 @@ func (e *CodedError) Error() string {
 		return fmt.Sprintf("HTTP %d: %s (%s)", e.Code, e.Message, e.Details)
 	}
 	return fmt.Sprintf("HTTP %d: %s", e.Code, e.Message)
+}
+
+// codedErrorFromFailedResponse reads the {"error", "code", "details"} result that
+// plugin SDK 0.3.0+ attaches to a failed call made with a coded error
+// (BadRequestError, NotFoundError, ...), so a REST route answers with that status
+// and message instead of 500. Codes outside 400–599 are ignored.
+func codedErrorFromFailedResponse(response *protobuff.ExecuteResponse) *CodedError {
+	if response == nil || response.Success || response.Result == nil {
+		return nil
+	}
+	var st structpb.Struct
+	if err := response.Result.UnmarshalTo(&st); err != nil {
+		return nil
+	}
+	m := st.AsMap()
+	code, ok := pluginStatusCode(m["code"])
+	if !ok || code < 400 || code > 599 {
+		return nil
+	}
+	msg, _ := m["error"].(string)
+	if strings.TrimSpace(msg) == "" {
+		return nil
+	}
+	details, _ := m["details"].(string)
+	return &CodedError{Code: code, Message: msg, Details: details}
 }
 
 func pluginStatusCode(v interface{}) (int, bool) {
@@ -392,10 +420,114 @@ func (s *GraphQLServer) LaunchPluginByLanguage(pluginDetails *protobuff.PluginDe
 		cmd.Env = append(cmd.Env, "PLUGIN_DEBUG_MODE=true")
 	}
 
+	// A folder of its own on the data disk for files the plugin keeps (settings it manages,
+	// SQLite files). It survives plugin upgrades, unlike the plugin directory.
+	if dir, err := s.pluginDataDir(pluginDetails.Id); err != nil {
+		log.Printf("[plugins] %s: no data folder: %v", pluginDetails.Id, err)
+	} else if dir != "" {
+		cmd.Env = append(cmd.Env, PluginDataDirEnv+"="+dir)
+	}
+
 	// Set working directory to plugin directory
 	cmd.Dir = pluginDir
 
 	return cmd, nil
+}
+
+// attachPluginRESTCaller tells the plugin how the caller signed in, so a plugin can keep
+// settings pages to console users: caller_auth_plane (console_session, access_token,
+// project_api_key, id_token_bearer), caller_role, caller_is_project_user, caller_kind
+// (console_member, access_token, api_key, app_user) and, for access tokens,
+// caller_capabilities.
+func attachPluginRESTCaller(contextData map[string]interface{}, c echo.Context) {
+	if c == nil || contextData == nil {
+		return
+	}
+	if v, ok := c.Get("auth_plane").(string); ok && v != "" {
+		contextData["caller_auth_plane"] = v
+	}
+	if v, ok := c.Get("role").(string); ok && v != "" {
+		contextData["caller_role"] = v
+	}
+	isProjectUser, _ := c.Get("is_project_user").(bool)
+	contextData["caller_is_project_user"] = isProjectUser
+	if kind := pluginRESTCallerKind(c); kind != "" {
+		contextData["caller_kind"] = kind
+	}
+	if p := services.PrincipalFromEcho(c); p != nil {
+		caps := make([]interface{}, 0, len(p.Capabilities))
+		for _, capability := range p.Capabilities {
+			caps = append(caps, capability)
+		}
+		contextData["caller_capabilities"] = caps
+	}
+}
+
+// pluginRESTMountPath is where a plugin route is served under /plugin: project
+// plugins get /<plugin id><path>; system-only REST plugins get <path> itself.
+// (A system route used to be mounted as "//path" and never matched.)
+func pluginRESTMountPath(pluginID, routePath string) string {
+	p := "/" + strings.TrimPrefix(routePath, "/")
+	if isSystemOnlyRESTPlugin(pluginID) {
+		return p
+	}
+	return "/" + pluginID + p
+}
+
+// isSystemOnlyRESTPlugin: the plugin serves workspace-level routes (system.rest
+// without project.rest), so its callers need not have a project selected.
+func isSystemOnlyRESTPlugin(pluginID string) bool {
+	return pluginService.HasCapability(pluginID, pluginService.CapSystemREST) &&
+		!pluginService.HasCapability(pluginID, pluginService.CapProjectREST)
+}
+
+// attachPluginCaller adds the caller details (see attachPluginRESTCaller) and the
+// caller's organization: organization_id is the signed-in user's default
+// organization, "" when there is none.
+func (s *GraphQLServer) attachPluginCaller(ctx context.Context, contextData map[string]interface{}, c echo.Context) {
+	attachPluginRESTCaller(contextData, c)
+	if s == nil || s.SystemDriver == nil || c == nil || contextData == nil {
+		return
+	}
+	userID, _ := c.Get("user").(string)
+	if strings.TrimSpace(userID) == "" {
+		return
+	}
+	if ctx == nil {
+		ctx = context.Background()
+	}
+	user, err := s.SystemDriver.GetSystemUser(ctx, userID)
+	if err != nil || user == nil {
+		return
+	}
+	if org := strings.TrimSpace(user.DefaultOrganizationID); org != "" {
+		contextData["organization_id"] = org
+	}
+}
+
+// PluginDataDirEnv names the environment variable that carries a plugin's data folder.
+const PluginDataDirEnv = "APITO_PLUGIN_DATA_DIR"
+
+var pluginIDSafe = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$`)
+
+// pluginDataDir returns (and creates) <DefaultDatabaseDir>/plugin-data/<plugin id>.
+// "" means no data directory is configured.
+func (s *GraphQLServer) pluginDataDir(pluginID string) (string, error) {
+	if s == nil {
+		return "", nil
+	}
+	if !pluginIDSafe.MatchString(pluginID) || strings.Contains(pluginID, "..") {
+		return "", fmt.Errorf("plugin id %q cannot name a folder", pluginID)
+	}
+	root, err := utility.PluginDataRoot(s.Cfg)
+	if err != nil || root == "" {
+		return "", err
+	}
+	dir := filepath.Join(root, pluginID)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", err
+	}
+	return dir, nil
 }
 
 func (s *GraphQLServer) LoadHashiCorpPlugin(ctx context.Context, _dir string, _pluginDetails *protobuff.PluginDetails) (*protobuff.PluginDetails, error) {
@@ -562,11 +694,7 @@ func (s *GraphQLServer) registerPluginSchemaAndAPIs(ctx context.Context, plugin 
 		// Register routes on the plugin REST router (never on the live Echo
 		// router: this also runs on hot reload while requests are served).
 		for _, route := range convertedAPIs {
-			path := "/" + pluginDetails.Id + route.Path
-			if pluginService.HasCapability(pluginDetails.Id, pluginService.CapSystemREST) &&
-				!pluginService.HasCapability(pluginDetails.Id, pluginService.CapProjectREST) {
-				path = "/" + route.Path
-			}
+			path := pluginRESTMountPath(pluginDetails.Id, route.Path)
 			fmt.Printf("--> Registering plugin REST API %s %s to system routes\n", route.Method, path)
 
 			// Create a handler that will call the plugin
@@ -581,6 +709,7 @@ func (s *GraphQLServer) registerPluginSchemaAndAPIs(ctx context.Context, plugin 
 	}
 
 	pluginService.MergeRuntimeContributions(pluginDetails.Id, pluginService.SnapshotRuntimeAPI(pluginSchemas, pluginAPIs))
+	registerPluginFieldCapabilities(pluginDetails.Id)
 
 	return nil
 }
@@ -589,10 +718,12 @@ func (s *GraphQLServer) registerPluginSchemaAndAPIs(ctx context.Context, plugin 
 func (s *GraphQLServer) createPluginAPIHandler(pluginID string, route *protobuff.ThirdPartyRESTApi) echo.HandlerFunc {
 	stampPluginRESTAccess(pluginID, route)
 	return func(c echo.Context) error {
-		if err := s.guardPluginREST(c, pluginID, route); err != nil {
+		// A guard that refuses writes its own response (401/403/413/429) and may return nil:
+		// stop whenever the response is already written, or the plugin would still run.
+		if err := s.guardPluginREST(c, pluginID, route); err != nil || c.Response().Committed {
 			return err
 		}
-		if err := s.enforcePluginRESTActivation(c, pluginID); err != nil {
+		if err := s.enforcePluginRESTActivation(c, pluginID); err != nil || c.Response().Committed {
 			return err
 		}
 
@@ -776,6 +907,7 @@ func (s *GraphQLServer) executePluginRESTHandler(ctx context.Context, pluginID s
 	contextData := s.pluginExecuteContext(ctx, pluginID, projectID)
 	contextData["http_method"] = route.Method
 	contextData["http_path"] = route.Path
+	s.attachPluginCaller(ctx, contextData, echoCtx)
 
 	// Create a unique function name based on the route
 	functionName := fmt.Sprintf("rest_%s_%s", strings.ToLower(route.Method), strings.ReplaceAll(strings.TrimPrefix(route.Path, "/"), "/", "_"))
@@ -789,6 +921,9 @@ func (s *GraphQLServer) executePluginRESTHandler(ctx context.Context, pluginID s
 	}
 
 	if !response.Success {
+		if coded := codedErrorFromFailedResponse(response); coded != nil {
+			return nil, coded
+		}
 		return fmt.Sprintf("❌ PLUGIN ERROR: %s", response.Message), nil
 	}
 
@@ -1139,6 +1274,11 @@ func (s *GraphQLServer) executePluginGraphQLResolver(ctx context.Context, plugin
 
 	// Prepare context data to pass sensitive values
 	contextData := s.pluginExecuteContext(ctx, pluginID, pluginProjectIDFromContext(ctx))
+	if ctx != nil {
+		if router, ok := ctx.Value("router").(echo.Context); ok {
+			s.attachPluginCaller(ctx, contextData, router)
+		}
+	}
 
 	response, err := loadedPlugin.Execute(ctx, resolverName, functionType, args, contextData)
 	if err != nil {

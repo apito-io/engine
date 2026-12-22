@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"reflect"
 	"time"
 
 	"github.com/apito-io/engine/models"
@@ -45,7 +46,7 @@ func (s *GraphQLServer) EmitModelChangeWithPrevious(ctx context.Context, project
 	}
 	if s == nil || s.RealtimeBus == nil || projectID == "" || model == "" {
 		if s != nil {
-			s.notifyDocumentEventSink(ctx, projectID, model, event, id, node)
+			s.notifyDocumentEventSink(ctx, projectID, model, event, id, documentForEvent(node, previous))
 		}
 		return
 	}
@@ -69,7 +70,15 @@ func (s *GraphQLServer) EmitModelChangeWithPrevious(ctx context.Context, project
 		idTopic = s.realtimeTopic(ctx, idTopic)
 		_ = s.RealtimeBus.Publish(ctx, idTopic, payload)
 	}
-	s.notifyDocumentEventSink(ctx, projectID, model, event, id, node)
+	s.notifyDocumentEventSink(ctx, projectID, model, event, id, documentForEvent(node, previous))
+}
+
+// documentForEvent is the record a document event carries: the saved one, or for a delete the removed one.
+func documentForEvent(node, previous interface{}) interface{} {
+	if node == nil || (reflect.ValueOf(node).Kind() == reflect.Ptr && reflect.ValueOf(node).IsNil()) {
+		return previous
+	}
+	return node
 }
 
 // PublishBroadcast publishes a generic broadcast message to a channel.

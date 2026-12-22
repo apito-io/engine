@@ -151,6 +151,9 @@ type GraphQLServer struct {
 	RealtimeBus interfaces.RealtimeBus
 	KVService   interfaces.KeyValueServiceInterface
 
+	// pluginEvents delivers engine events to plugins that subscribed to them.
+	pluginEvents *pluginEventHub
+
 	// FunctionRuntime dispatches Apito Functions (deno/wasm). Nil disables platform functions.
 	FunctionRuntime *apifn.RuntimeManager
 
@@ -234,6 +237,9 @@ func BuildGraphQL(ctx context.Context, cfg *models.Config, extensionRouter *echo
 	srv.WireFunctionDataGateway()
 
 	// Initialize SystemQueries and SystemMutations as empty maps to prevent nil panic
+	srv.pluginEvents = newPluginEventHub(&srv, newEventBus(realtimeBus))
+	srv.wirePaymentEvents()
+
 	srv.SystemQueries = make(graphql.Fields)
 	srv.SystemMutations = make(graphql.Fields)
 

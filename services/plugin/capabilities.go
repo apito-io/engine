@@ -97,6 +97,23 @@ func HasCapability(id, cap string) bool {
 	return false
 }
 
+// PluginIDsWithCapability lists plugins that declared cap.
+func PluginIDsWithCapability(cap string) []string {
+	cap = strings.TrimSpace(strings.ToLower(cap))
+	capMu.RLock()
+	defer capMu.RUnlock()
+	out := make([]string, 0)
+	for id, caps := range capIndex {
+		for _, c := range caps {
+			if c == cap {
+				out = append(out, id)
+				break
+			}
+		}
+	}
+	return out
+}
+
 // PluginIDFromSource extracts a plugin id from GraphQL/REST source values.
 func PluginIDFromSource(source interface{}) string {
 	switch v := source.(type) {

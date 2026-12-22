@@ -977,11 +977,17 @@ func (g *GraphCtrl) SystemGraphQL(i echo.Context) error {
 	if g.gqlServer != nil && services.PrincipalFromEcho(i) != nil {
 		systemQueries, systemMutations := g.gqlServer.SystemFieldsSnapshot()
 		roots := make([]string, 0, len(systemQueries)+len(systemMutations))
+		// Plugin fields are left out: each one fails closed on its own unless its
+		// manifest declares a capability, so one plugin can't break every call.
 		for name := range systemQueries {
-			roots = append(roots, name)
+			if !g.gqlServer.IsPluginSystemField("query", name) {
+				roots = append(roots, name)
+			}
 		}
 		for name := range systemMutations {
-			roots = append(roots, name)
+			if !g.gqlServer.IsPluginSystemField("mutation", name) {
+				roots = append(roots, name)
+			}
 		}
 		if err := services.ValidateSystemGraphQLCapabilityBindings(roots); err != nil {
 			return i.JSON(http.StatusInternalServerError, &models.HttpResponse{
