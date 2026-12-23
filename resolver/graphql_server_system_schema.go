@@ -23,6 +23,7 @@ func (s *GraphQLServer) BuildServerQueriesAndMutations() {
 	}
 
 	queries := graphql.Fields{
+		"pluginStatus": s.pluginStatusField(),
 		"currentProject": &graphql.Field{
 			Name:    "GetCurrentProject",
 			Type:    privateSchemaObjects.ProjectDetailsObject,

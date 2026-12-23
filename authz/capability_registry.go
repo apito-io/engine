@@ -433,6 +433,7 @@ func DefaultOperationBindings() []OperationBinding {
 		{Surface: "system_graphql", Operation: "generateProjectToken", Capability: CapProjectsWrite},
 		{Surface: "system_graphql", Operation: "deleteProjectToken", Capability: CapProjectsWrite},
 		{Surface: "system_graphql", Operation: "currentProject", Capability: CapProjectsRead},
+		{Surface: "system_graphql", Operation: "pluginStatus", Capability: CapPluginsRead},
 		{Surface: "system_graphql", Operation: "workspaceMembers", Capability: CapMembersRead},
 		{Surface: "system_graphql", Operation: "inviteWorkspaceMember", Capability: CapMembersWrite},
 		{Surface: "system_graphql", Operation: "updateWorkspaceMember", Capability: CapMembersWrite},

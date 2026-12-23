@@ -241,11 +241,13 @@ type BillingOutcome struct {
 // BillingCallFunc calls one plugin's handler and returns its decoded result.
 type BillingCallFunc func(ctx context.Context, pluginID, handler string, args map[string]interface{}, timeout time.Duration) (map[string]interface{}, error)
 
-// RunBillingChecks asks every plugin that covers req.Action, in plugin id order. The first
-// refusal wins. A plugin that does not answer refuses the change when involved(pluginID) is
-// true (the record carries or gets that plugin's fields); otherwise it is skipped, so a
-// plugin being down never blocks records it has nothing to do with.
-func RunBillingChecks(ctx context.Context, req BillingCheckRequest, involved func(pluginID string) bool, call BillingCallFunc) (*BillingOutcome, error) {
+// RunBillingChecks asks every plugin that covers req.Action and is activated in req.ProjectID
+// (active(pluginID); nil asks all), in plugin id order. The first refusal wins. A plugin that
+// does not answer refuses the change when involved(pluginID) is true (the record carries or
+// gets that plugin's fields); otherwise it is skipped, so a plugin being down never blocks
+// records it has nothing to do with. A plugin that is not activated in the project is never
+// asked, whatever fields the record carries: it does not work in that project.
+func RunBillingChecks(ctx context.Context, req BillingCheckRequest, involved, active func(pluginID string) bool, call BillingCallFunc) (*BillingOutcome, error) {
 	out := &BillingOutcome{Allowed: true}
 	if call == nil {
 		return out, nil
@@ -256,7 +258,7 @@ func RunBillingChecks(ctx context.Context, req BillingCheckRequest, involved fun
 	}
 	for _, pid := range BillingCheckers(req.Action) {
 		bc := BillingFor(pid)
-		if bc == nil {
+		if bc == nil || (active != nil && !active(pid)) {
 			continue
 		}
 		res, err := call(ctx, pid, bc.Handler, req.ToArgs(), bc.Timeout())

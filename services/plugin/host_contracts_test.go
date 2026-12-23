@@ -158,51 +158,56 @@ func TestRunBillingChecks(t *testing.T) {
 		return map[string]interface{}{"decision": "allow"}, nil
 	}
 
-	out, err := RunBillingChecks(context.Background(), req, nil, call)
+	out, err := RunBillingChecks(context.Background(), req, nil, nil, call)
 	if err != nil || !out.Allowed || strings.Join(calls, ",") != "hc-a,hc-b" {
 		t.Fatalf("all allow: %+v %v calls=%v", out, err, calls)
 	}
 
 	answers["hc-a"] = map[string]interface{}{"decision": "allow", "patch": map[string]interface{}{"custom_monthly_amount": 900.0}, "plugin_fields": map[string]interface{}{"approval": "r1"}}
-	out, err = RunBillingChecks(context.Background(), req, nil, call)
+	out, err = RunBillingChecks(context.Background(), req, nil, nil, call)
 	if err != nil || !out.Allowed || out.Patch["custom_monthly_amount"] != 900.0 || out.PluginFields["hc-a"]["approval"] != "r1" {
 		t.Fatalf("patch: %+v %v", out, err)
 	}
 
 	answers["hc-b"] = map[string]interface{}{"decision": "allow", "patch": map[string]interface{}{"custom_monthly_amount": 800.0}}
-	if _, err := RunBillingChecks(context.Background(), req, nil, call); err == nil || !strings.Contains(err.Error(), "disagree") {
+	if _, err := RunBillingChecks(context.Background(), req, nil, nil, call); err == nil || !strings.Contains(err.Error(), "disagree") {
 		t.Fatalf("conflicting patches should fail, got %v", err)
 	}
 
 	answers["hc-b"] = map[string]interface{}{"decision": "allow", "patch": map[string]interface{}{"plan": "gold"}}
-	if _, err := RunBillingChecks(context.Background(), req, nil, call); err == nil || !strings.Contains(err.Error(), "may not set") {
+	if _, err := RunBillingChecks(context.Background(), req, nil, nil, call); err == nil || !strings.Contains(err.Error(), "may not set") {
 		t.Fatalf("a key outside PatchKeys should fail, got %v", err)
 	}
 
 	answers["hc-b"] = map[string]interface{}{"decision": "deny", "message": "Price is below the minimum."}
-	out, _ = RunBillingChecks(context.Background(), req, nil, call)
+	out, _ = RunBillingChecks(context.Background(), req, nil, nil, call)
 	if out.Allowed || out.DeniedBy != "hc-b" || out.Message != "Price is below the minimum." {
 		t.Fatalf("deny: %+v", out)
 	}
 
 	answers["hc-b"] = map[string]interface{}{}
-	out, _ = RunBillingChecks(context.Background(), req, nil, call)
+	out, _ = RunBillingChecks(context.Background(), req, nil, nil, call)
 	if out.Allowed || !strings.Contains(out.Message, "no decision") {
 		t.Fatalf("a missing decision refuses: %+v", out)
 	}
 
 	answers["hc-b"] = nil // down
-	out, _ = RunBillingChecks(context.Background(), req, func(string) bool { return false }, call)
+	out, _ = RunBillingChecks(context.Background(), req, func(string) bool { return false }, nil, call)
 	if !out.Allowed {
 		t.Fatalf("a plugin that is down and not involved is skipped: %+v", out)
 	}
-	out, _ = RunBillingChecks(context.Background(), req, func(p string) bool { return p == "hc-b" }, call)
+	out, _ = RunBillingChecks(context.Background(), req, func(p string) bool { return p == "hc-b" }, nil, call)
 	if out.Allowed || out.DeniedBy != "hc-b" || !strings.Contains(out.Message, "not answering") {
 		t.Fatalf("a plugin that is down and involved refuses: %+v", out)
 	}
+	calls = nil
+	out, _ = RunBillingChecks(context.Background(), req, func(p string) bool { return p == "hc-b" }, func(p string) bool { return p != "hc-b" }, call)
+	if !out.Allowed || strings.Join(calls, ",") != "hc-a" {
+		t.Fatalf("a plugin not activated in the project is never asked, even when involved: %+v calls=%v", out, calls)
+	}
 
 	calls = nil
-	if _, err := RunBillingChecks(context.Background(), BillingCheckRequest{Action: "tenant.update"}, nil, call); err != nil || len(calls) != 0 {
+	if _, err := RunBillingChecks(context.Background(), BillingCheckRequest{Action: "tenant.update"}, nil, nil, call); err != nil || len(calls) != 0 {
 		t.Fatalf("no plugin covers tenant.update, calls=%v err=%v", calls, err)
 	}
 }

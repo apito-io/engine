@@ -130,6 +130,7 @@ const (
 	CapDataDelete      = authz.CapDataDelete
 	CapProjectsRead    = authz.CapProjectsRead
 	CapProjectsWrite   = authz.CapProjectsWrite
+	CapPluginsRead     = authz.CapPluginsRead
 	CapPluginsWrite    = authz.CapPluginsWrite
 	CapRolesWrite      = authz.CapRolesWrite
 	CapPlansRead       = authz.CapPlansRead

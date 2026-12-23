@@ -12,7 +12,6 @@ import (
 	"sync"
 
 	"github.com/apito-io/engine/authz"
-	"github.com/apito-io/engine/models"
 	pluginService "github.com/apito-io/engine/services"
 	pluginPkg "github.com/apito-io/engine/services/plugin"
 	"github.com/apito-io/engine/services/plugin/registry"
@@ -218,48 +217,9 @@ func (pc *PluginV2Controller) localInstalled() map[string]registry.InstalledInfo
 	return out
 }
 
+// activePluginProjects lists the projects where pluginID is activated.
 func (pc *PluginV2Controller) activePluginProjects(ctx context.Context, pluginID string) ([]string, error) {
-	if pc.Server.SystemDriver == nil {
-		return nil, nil
-	}
-	res, err := pc.Server.SystemDriver.SearchProjects(ctx, &models.CommonSystemParams{
-		IsSystemRequest: true,
-		SkipPagination:  true,
-		SkipWhereFilter: true,
-	})
-	if err != nil {
-		return nil, err
-	}
-	if res == nil {
-		return nil, nil
-	}
-	var ids []string
-	for _, p := range res.Results {
-		if p == nil {
-			continue
-		}
-		proj := p
-		if len(proj.Plugins) == 0 {
-			full, gerr := pc.Server.SystemDriver.GetProject(ctx, proj.ID)
-			if gerr != nil || full == nil {
-				continue
-			}
-			proj = full
-		}
-		for _, pl := range proj.Plugins {
-			if pl == nil || pl.ID != pluginID {
-				continue
-			}
-			on := pl.Enable
-			if !on && pl.ActivateStatus == protobuff.PluginActivateStatus_PLUGIN_ACTIVATE_STATUS_ACTIVATED {
-				on = true
-			}
-			if on {
-				ids = append(ids, proj.ID)
-			}
-		}
-	}
-	return ids, nil
+	return pc.Server.PluginActivatedProjects(ctx, pluginID)
 }
 
 func (pc *PluginV2Controller) disablePluginOnProjects(ctx context.Context, pluginID string) error {

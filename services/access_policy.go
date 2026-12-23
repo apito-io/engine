@@ -233,6 +233,7 @@ var systemGraphQLFieldAliases = map[string]string{
 	"generateProjectToken":                authz.CapProjectsWrite,
 	"deleteProjectToken":                  authz.CapProjectsWrite,
 	"currentProject":                      authz.CapProjectsRead,
+	"pluginStatus":                        authz.CapPluginsRead,
 	"getProjectRoles":                     authz.CapRolesRead,
 	"listPermissionsAndScopes":            authz.CapRolesRead,
 	"generateTenantToken":                 authz.CapTenantsWrite,

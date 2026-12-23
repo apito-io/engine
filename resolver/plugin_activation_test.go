@@ -279,3 +279,18 @@ func TestEnforcePluginGraphQLActivation(t *testing.T) {
 		t.Fatalf("got %v", err)
 	}
 }
+
+func TestPluginStatusForProject(t *testing.T) {
+	s := &GraphQLServer{}
+	st := s.pluginStatus("hc-missing-plugin", "p1", true)
+	if st.PluginID != "hc-missing-plugin" || st.ProjectID != "p1" || st.Installed || st.Running || !st.Activated {
+		t.Fatalf("%+v", st)
+	}
+	project := &models.Project{ID: "p2", Plugins: []*models.SavedPluginDetails{{ID: "hc-on", Enable: true}, {ID: "hc-off"}}}
+	if st := s.pluginStatus("hc-off", project.ID, isProjectPluginActivated(project, "hc-off")); st.Activated {
+		t.Fatalf("installed in the project list but never activated: %+v", st)
+	}
+	if st := s.pluginStatus("hc-on", project.ID, isProjectPluginActivated(project, "hc-on")); !st.Activated {
+		t.Fatalf("activated: %+v", st)
+	}
+}

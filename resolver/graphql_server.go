@@ -153,6 +153,8 @@ type GraphQLServer struct {
 
 	// pluginEvents delivers engine events to plugins that subscribed to them.
 	pluginEvents *pluginEventHub
+	// activatedAnywhereFn replaces the project scan in tests.
+	activatedAnywhereFn func(ctx context.Context, pluginID string) bool
 
 	// FunctionRuntime dispatches Apito Functions (deno/wasm). Nil disables platform functions.
 	FunctionRuntime *apifn.RuntimeManager

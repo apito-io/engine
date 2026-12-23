@@ -12,6 +12,7 @@ import (
 	"github.com/apito-io/engine/utility"
 	"github.com/apito-io/types/protobuff"
 	"github.com/labstack/echo/v4"
+	"google.golang.org/protobuf/proto"
 )
 
 type pluginUpsertInput struct {
@@ -46,7 +47,8 @@ func projectInstalledPluginViews(registry map[string]*protobuff.PluginDetails, s
 		if plugin == nil || plugin.Id == "" {
 			continue
 		}
-		cloned := *plugin
+		// A deep copy: the registry entry stays untouched (a protobuf message must not be copied by value).
+		cloned := proto.Clone(plugin).(*protobuff.PluginDetails)
 		cloned.Type = protobuff.PluginType_PLUGIN_TYPE_SYSTEM
 		cloned.LoadStatus = protobuff.PluginLoadStatus_PLUGIN_LOAD_STATUS_INSTALLED
 		cloned.Enable = false
@@ -60,7 +62,7 @@ func projectInstalledPluginViews(registry map[string]*protobuff.PluginDetails, s
 			cloned.EnvVars = mergeYAMLAndProjectEnvVars(plugin.EnvVars, projectPlugin.EnvVars)
 			break
 		}
-		out = append(out, &cloned)
+		out = append(out, cloned)
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].Id < out[j].Id })
 	return out
@@ -150,6 +152,40 @@ func isSavedPluginActivated(p *models.SavedPluginDetails) bool {
 		return false
 	}
 	return p.Enable || p.ActivateStatus == protobuff.PluginActivateStatus_PLUGIN_ACTIVATE_STATUS_ACTIVATED
+}
+
+// PluginActivatedProjects lists the projects where pluginID is activated, in id order.
+func (s *GraphQLServer) PluginActivatedProjects(ctx context.Context, pluginID string) ([]string, error) {
+	if s == nil || s.SystemDriver == nil || pluginID == "" {
+		return nil, nil
+	}
+	res, err := s.SystemDriver.SearchProjects(ctx, &models.CommonSystemParams{
+		IsSystemRequest: true,
+		SkipPagination:  true,
+		SkipWhereFilter: true,
+	})
+	if err != nil || res == nil {
+		return nil, err
+	}
+	var ids []string
+	for _, proj := range res.Results {
+		if proj == nil {
+			continue
+		}
+		if len(proj.Plugins) == 0 {
+			// Search rows may leave the plugin list out; the full project has it.
+			full, gerr := s.SystemDriver.GetProject(ctx, proj.ID)
+			if gerr != nil || full == nil {
+				continue
+			}
+			proj = full
+		}
+		if isProjectPluginActivated(proj, pluginID) {
+			ids = append(ids, proj.ID)
+		}
+	}
+	sort.Strings(ids)
+	return ids, nil
 }
 
 func pluginRequiresProjectActivation(pluginID string) bool {

@@ -149,7 +149,39 @@ func TestProjectPluginNeedsActivation(t *testing.T) {
 	sysType := events.New(events.PluginStatusChanged, nil)
 	sysType.ProjectID = "p1"
 	if s.pluginEvents.eligible(context.Background(), "hc-ev-proj2", sub, sysType) {
-		t.Fatal("project plugins never get system events")
+		t.Fatal("a project plugin activated nowhere gets no system events")
+	}
+}
+
+func TestProjectPluginGetsSystemEventsWhileActivatedSomewhere(t *testing.T) {
+	bus := &countingBus{}
+	s := &GraphQLServer{}
+	s.pluginEvents = newPluginEventHub(s, bus)
+	active := map[string]bool{}
+	s.activatedAnywhereFn = func(_ context.Context, id string) bool { return active[id] }
+	_ = events.RegisterType("unit_org.changed", events.ScopeSystem, "")
+	setEventsPlugin(t, "hc-ev-proj3", &pluginService.EventsContribution{ContractVersion: 1, Handler: "on_event", Subscribe: []string{"unit_org.*", "document.*"}, Scope: pluginService.EventScopeProject})
+	sub, _ := subscriptionFor("hc-ev-proj3")
+	e := events.New("unit_org.changed", nil)
+	if s.pluginEvents.eligible(context.Background(), "hc-ev-proj3", sub, e) {
+		t.Fatal("activated nowhere: no system events")
+	}
+	s.PublishEvent(context.Background(), e)
+	if len(bus.published) != 0 {
+		t.Fatal("published a system event nobody active listens to")
+	}
+	active["hc-ev-proj3"] = true
+	if !s.pluginEvents.eligible(context.Background(), "hc-ev-proj3", sub, e) {
+		t.Fatal("activated in a project: subscribed system events are delivered")
+	}
+	s.PublishEvent(context.Background(), e)
+	if len(bus.published) != 1 {
+		t.Fatalf("published %d", len(bus.published))
+	}
+	doc := events.New(events.DocumentCreated, nil)
+	doc.ProjectID = "p9"
+	if s.pluginEvents.eligible(context.Background(), "hc-ev-proj3", sub, doc) {
+		t.Fatal("project events still need activation in that project")
 	}
 }
 

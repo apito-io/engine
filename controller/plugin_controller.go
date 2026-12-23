@@ -334,11 +334,7 @@ func (pc *PluginV2Controller) GetPluginManifest(c echo.Context) error {
 				if p == nil {
 					continue
 				}
-				on := p.Enable
-				if !on && p.ActivateStatus.String() == "PLUGIN_ACTIVATE_STATUS_ACTIVATED" {
-					on = true
-				}
-				activated[p.ID] = on
+				activated[p.ID] = resolver.ProjectPluginActivated(project, p.ID)
 			}
 		}
 	}

@@ -242,6 +242,9 @@ func (h *pluginEventHub) wants(ctx context.Context, e *events.Event) bool {
 			return true
 		}
 		if known && info.Scope == events.ScopeSystem {
+			if h.s.pluginActivatedAnywhere(ctx, id) {
+				return true
+			}
 			continue
 		}
 		if e.ProjectID != "" && h.s.pluginActivatedForProject(ctx, e.ProjectID, id) {
@@ -288,7 +291,9 @@ func (h *pluginEventHub) eligible(ctx context.Context, pluginID string, sub plug
 		return true
 	}
 	if info, ok := events.LookupType(e.Type); ok && info.Scope == events.ScopeSystem {
-		return false
+		// A system event belongs to no project: a project-scoped plugin gets the ones it
+		// subscribed to while it is activated somewhere, and none while it is activated nowhere.
+		return h.s.pluginActivatedAnywhere(ctx, pluginID)
 	}
 	return e.ProjectID != "" && h.s.pluginActivatedForProject(ctx, e.ProjectID, pluginID)
 }
@@ -589,6 +594,20 @@ func plainEventData(data map[string]interface{}) map[string]interface{} {
 		return map[string]interface{}{}
 	}
 	return out
+}
+
+// pluginActivatedAnywhere reports whether pluginID is activated in at least one project.
+func (s *GraphQLServer) pluginActivatedAnywhere(ctx context.Context, pluginID string) bool {
+	if s != nil && s.activatedAnywhereFn != nil {
+		return s.activatedAnywhereFn(ctx, pluginID)
+	}
+	ids, err := s.PluginActivatedProjects(ctx, pluginID)
+	return err == nil && len(ids) > 0
+}
+
+// PluginActivatedForProject reports whether pluginID is activated in projectID.
+func (s *GraphQLServer) PluginActivatedForProject(ctx context.Context, projectID, pluginID string) bool {
+	return s.pluginActivatedForProject(ctx, projectID, pluginID)
 }
 
 // pluginActivatedForProject reports whether pluginID is switched on in projectID.
