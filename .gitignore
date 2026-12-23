@@ -1,8 +1,8 @@
 
 main
 main.zip
-engine
-engine_*
+/engine
+/engine_*
 *.so
 files/storage/*
 cache/storage
