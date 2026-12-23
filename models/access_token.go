@@ -125,6 +125,9 @@ type AccessPrincipal struct {
 	// Preset is the mint preset (e.g. mcp_assistant). Policy uses it to scope
 	// MCP document reads to data.read; it never widens other surfaces.
 	Preset string
+	// PluginID is set for a plugin's engine access token (issuer "plugin"); such a
+	// principal has no user behind it and only the plugin's declared capabilities.
+	PluginID string
 }
 
 // CreateAccessTokenRequest is the REST mint payload.

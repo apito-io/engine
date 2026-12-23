@@ -428,6 +428,9 @@ func (s *GraphQLServer) LaunchPluginByLanguage(pluginDetails *protobuff.PluginDe
 		cmd.Env = append(cmd.Env, PluginDataDirEnv+"="+dir)
 	}
 
+	// A system API token with the capabilities the plugin declared in engine_access.
+	cmd.Env = append(cmd.Env, s.pluginEngineAccessEnv(pluginDetails.Id)...)
+
 	// Set working directory to plugin directory
 	cmd.Dir = pluginDir
 

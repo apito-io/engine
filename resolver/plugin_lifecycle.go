@@ -25,6 +25,7 @@ func (s *GraphQLServer) StopHashiCorpPlugin(pluginID string) error {
 	// Remove from cache
 	s.RemoveHashiCorpPlugin(pluginID)
 	services.ClearPluginSystemFieldCapabilities(pluginID)
+	services.RevokePluginToken(pluginID)
 
 	// Remove from installed plugin list
 	s.RemoveInstalledHCPlugin(pluginID)

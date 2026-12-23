@@ -1,6 +1,7 @@
 package plugin
 
 import (
+	"regexp"
 	"sort"
 	"strings"
 
@@ -16,6 +17,12 @@ type Contributions struct {
 	Fields  []FieldContribution          `json:"fields,omitempty" yaml:"fields,omitempty"`
 	Payment *PaymentProviderContribution `json:"payment,omitempty" yaml:"payment,omitempty"`
 	Events  *EventsContribution          `json:"events,omitempty" yaml:"events,omitempty"`
+	// RecordFields are values the plugin keeps on host records (tenants, subscriptions, ...).
+	RecordFields []RecordFieldContribution `json:"record_fields,omitempty" yaml:"record_fields,omitempty"`
+	// Billing asks the host to check billing changes with the plugin before writing them.
+	Billing *BillingContribution `json:"billing,omitempty" yaml:"billing,omitempty"`
+	// EngineAccess asks for a system API token with these capabilities.
+	EngineAccess *EngineAccessContribution `json:"engine_access,omitempty" yaml:"engine_access,omitempty"`
 }
 
 // APIContribution describes GraphQL, REST, and events.
@@ -67,6 +74,9 @@ type UIRoute struct {
 
 // NavPlacement is an allowlisted sidebar insert.
 type NavPlacement struct {
+	// Area is the sidebar: console (default, the project console) or workspace (the
+	// workspace sidebar, for system plugins). Group names a host section of that sidebar.
+	Area     string `json:"area,omitempty" yaml:"area,omitempty"`
 	After    string `json:"after,omitempty" yaml:"after,omitempty"`
 	Before   string `json:"before,omitempty" yaml:"before,omitempty"`
 	Group    string `json:"group,omitempty" yaml:"group,omitempty"`
@@ -77,8 +87,10 @@ type NavPlacement struct {
 	Icon     string `json:"icon,omitempty" yaml:"icon,omitempty"`
 }
 
-// SettingsSurface is a host settings page for the plugin.
+// SettingsSurface is a host settings page for the plugin. Group names the host settings
+// section it sits in (empty: the plugin pages).
 type SettingsSurface struct {
+	Group string `json:"group,omitempty" yaml:"group,omitempty"`
 	Path  string `json:"path,omitempty" yaml:"path,omitempty"`
 	Label string `json:"label,omitempty" yaml:"label,omitempty"`
 }
@@ -110,6 +122,16 @@ var allowedNavKeys = map[string]struct{}{
 	"settings": {},
 }
 
+// Nav areas. Console anchors are allowlisted; workspace anchors and groups are host keys,
+// only checked for shape (the console places an item at the end of its group when the
+// anchor is not there).
+const (
+	NavAreaConsole   = "console"
+	NavAreaWorkspace = "workspace"
+)
+
+var hostNavKeyPattern = regexp.MustCompile(`^[a-z][a-z0-9_-]{0,63}$`)
+
 var allowedStorageTypes = map[string]struct{}{
 	"text": {}, "media": {}, "object": {}, "multiline": {}, "date": {},
 	"number": {}, "boolean": {}, "list": {}, "geo": {}, "repeated": {},
@@ -127,19 +149,20 @@ func SetPluginContributions(id string, c *Contributions) error {
 		return nil
 	}
 	copied := c.Clone()
+	copied.RecordFields = NormalizeRecordFields(copied.RecordFields)
+	copied.Billing = NormalizeBillingContribution(copied.Billing)
+	copied.EngineAccess = NormalizeEngineAccess(copied.EngineAccess)
 	if err := ValidateAPICapabilities(copied.API); err != nil {
 		delete(contribIndex, id)
 		capMu.Unlock()
 		UnregisterPaymentProvider(id)
 		return err
 	}
-	if copied.Events != nil {
-		if err := ValidateEventsContribution(copied.Events); err != nil {
-			delete(contribIndex, id)
-			capMu.Unlock()
-			UnregisterPaymentProvider(id)
-			return err
-		}
+	if err := validateHostContracts(copied); err != nil {
+		delete(contribIndex, id)
+		capMu.Unlock()
+		UnregisterPaymentProvider(id)
+		return err
 	}
 	contribIndex[id] = copied
 	capMu.Unlock()
@@ -207,6 +230,15 @@ func MergeContributions(declared *Contributions, snap *RuntimeAPISnapshot, defau
 		if declared.Events != nil {
 			out.Events = cloneEvents(declared.Events)
 		}
+		if len(declared.RecordFields) > 0 {
+			out.RecordFields = cloneRecordFields(declared.RecordFields)
+		}
+		if declared.Billing != nil {
+			out.Billing = cloneBilling(declared.Billing)
+		}
+		if declared.EngineAccess != nil {
+			out.EngineAccess = cloneEngineAccess(declared.EngineAccess)
+		}
 	}
 	if snap != nil && !snap.empty() {
 		if out.API == nil {
@@ -232,7 +264,16 @@ func MergeContributions(declared *Contributions, snap *RuntimeAPISnapshot, defau
 	return NormalizeContributions(out)
 }
 
-// NormalizeContributions drops unknown nav anchors and storage types.
+// hostKey keeps a host-chosen sidebar key (group or anchor) of the right shape, else "".
+func hostKey(k string) string {
+	k = strings.TrimSpace(k)
+	if hostNavKeyPattern.MatchString(k) {
+		return k
+	}
+	return ""
+}
+
+// NormalizeContributions drops unknown nav anchors, areas and storage types.
 func NormalizeContributions(c *Contributions) *Contributions {
 	if c == nil {
 		return nil
@@ -241,19 +282,34 @@ func NormalizeContributions(c *Contributions) *Contributions {
 	if out.UI != nil {
 		var nav []NavPlacement
 		for _, n := range out.UI.Navigation {
-			if n.After != "" {
-				if _, ok := allowedNavKeys[n.After]; !ok {
-					n.After = ""
-				}
+			n.Area = strings.ToLower(strings.TrimSpace(n.Area))
+			if n.Area == "" {
+				n.Area = NavAreaConsole
 			}
-			if n.Before != "" {
-				if _, ok := allowedNavKeys[n.Before]; !ok {
-					n.Before = ""
+			switch n.Area {
+			case NavAreaConsole:
+				if n.After != "" {
+					if _, ok := allowedNavKeys[n.After]; !ok {
+						n.After = ""
+					}
 				}
+				if n.Before != "" {
+					if _, ok := allowedNavKeys[n.Before]; !ok {
+						n.Before = ""
+					}
+				}
+			case NavAreaWorkspace:
+				n.After, n.Before = hostKey(n.After), hostKey(n.Before)
+			default:
+				continue // an unknown sidebar
 			}
+			n.Group = hostKey(n.Group)
 			nav = append(nav, n)
 		}
 		out.UI.Navigation = nav
+		for i := range out.UI.Settings {
+			out.UI.Settings[i].Group = hostKey(out.UI.Settings[i].Group)
+		}
 	}
 	var fields []FieldContribution
 	for _, f := range out.Fields {
@@ -289,6 +345,9 @@ func NormalizeContributions(c *Contributions) *Contributions {
 	}
 	out.Payment = NormalizePaymentContribution(out.Payment)
 	out.Events = NormalizeEventsContribution(out.Events)
+	out.RecordFields = NormalizeRecordFields(out.RecordFields)
+	out.Billing = NormalizeBillingContribution(out.Billing)
+	out.EngineAccess = NormalizeEngineAccess(out.EngineAccess)
 	return out
 }
 
@@ -359,7 +418,7 @@ func (c *Contributions) Empty() bool {
 	if c.UI != nil && (c.UI.Available || len(c.UI.Routes) > 0 || len(c.UI.Navigation) > 0 || len(c.UI.Settings) > 0) {
 		return false
 	}
-	if c.Payment != nil || c.Events != nil {
+	if c.Payment != nil || c.Events != nil || c.Billing != nil || c.EngineAccess != nil || len(c.RecordFields) > 0 {
 		return false
 	}
 	return len(c.Fields) == 0
@@ -376,6 +435,10 @@ func (c *Contributions) Clone() *Contributions {
 		Fields:  cloneFields(c.Fields),
 		Payment: clonePayment(c.Payment),
 		Events:  cloneEvents(c.Events),
+
+		RecordFields: cloneRecordFields(c.RecordFields),
+		Billing:      cloneBilling(c.Billing),
+		EngineAccess: cloneEngineAccess(c.EngineAccess),
 	}
 	return out
 }
@@ -512,4 +575,30 @@ func cloneFields(in []FieldContribution) []FieldContribution {
 
 func (s *RuntimeAPISnapshot) empty() bool {
 	return s == nil || (len(s.Queries) == 0 && len(s.Mutations) == 0 && len(s.REST) == 0)
+}
+
+// validateHostContracts checks the events, record field, billing and engine access blocks.
+// A plugin with an invalid block loads without any contributions, so it can't half-apply.
+func validateHostContracts(c *Contributions) error {
+	if c.Events != nil {
+		if err := ValidateEventsContribution(c.Events); err != nil {
+			return err
+		}
+	}
+	if len(c.RecordFields) > 0 {
+		if err := ValidateRecordFields(NormalizeRecordFields(c.RecordFields)); err != nil {
+			return err
+		}
+	}
+	if c.Billing != nil {
+		if err := ValidateBillingContribution(NormalizeBillingContribution(c.Billing)); err != nil {
+			return err
+		}
+	}
+	if c.EngineAccess != nil {
+		if err := ValidateEngineAccess(NormalizeEngineAccess(c.EngineAccess)); err != nil {
+			return err
+		}
+	}
+	return nil
 }

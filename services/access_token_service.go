@@ -353,6 +353,9 @@ func (s *AccessTokenService) ValidateRaw(ctx context.Context, raw string, client
 	if IsRetiredSyncTokenPrefix(raw) {
 		return nil, nil, errTokenFormat
 	}
+	if IsPluginToken(raw) {
+		return validatePluginToken(raw)
+	}
 	rec, err := s.loadAndVerify(ctx, raw)
 	if err != nil {
 		return nil, nil, err
@@ -408,6 +411,9 @@ func (s *AccessTokenService) AuthorizeProject(ctx context.Context, principal *mo
 	projectID = strings.TrimSpace(projectID)
 	if projectID == "" {
 		return nil // no project context yet
+	}
+	if principal.PluginID != "" {
+		return authorizePluginProject(ctx, principal, projectID)
 	}
 	ok, err := s.issuerCanAdminister(ctx, principal.IssuerUserID, projectID)
 	if err != nil {
