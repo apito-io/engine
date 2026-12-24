@@ -110,6 +110,7 @@ func Mount(e *echo.Echo, opt Options) (*Handler, error) {
 		opt.Now = time.Now
 	}
 	h := &Handler{opt: opt, store: store}
+	mounted.Store(h)
 	e.GET("/.well-known/oauth-protected-resource", h.protectedResource)
 	e.GET("/.well-known/oauth-protected-resource/mcp", h.protectedResource)
 	e.GET("/.well-known/oauth-authorization-server", h.authorizationServer)
@@ -589,48 +590,48 @@ func (h *Handler) call(c echo.Context, req jsonRPC, access AccessRecord) jsonRPC
 		return toolError(req.ID, err)
 	}
 	audit.ScopeOK = true
-	if text, handled, err := h.transportTool(c.Request().Context(), params.Name, args, projectID, tenantID, access.InternalToken); handled {
-		audit.Error = errString(err)
-		h.audit(c.Request().Context(), audit)
-		if err != nil {
-			return toolError(req.ID, err)
-		}
-		return toolText(req.ID, text)
-	}
-	if params.Name == "inspect_access_token" && h.opt.System != nil {
-		_, raw, err := h.opt.System.REST(c.Request().Context(), access.InternalToken, http.MethodGet, "/system/access-tokens/me", nil)
-		audit.Error = errString(err)
-		h.audit(c.Request().Context(), audit)
-		if err != nil {
-			return toolError(req.ID, err)
-		}
-		return toolText(req.ID, string(raw))
-	}
-	query, mapped := operationQuery(params.Name)
-	if !mapped {
-		err := fmt.Errorf("tool %s is registered but has no system operation mapping", params.Name)
-		audit.Error = err.Error()
-		h.audit(c.Request().Context(), audit)
-		return toolError(req.ID, err)
-	}
-	if h.opt.System == nil {
-		err := fmt.Errorf("system graphql is not configured")
-		audit.Error = err.Error()
-		h.audit(c.Request().Context(), audit)
-		return toolError(req.ID, err)
-	}
-	raw, err := h.opt.System.GraphQL(c.Request().Context(), access.InternalToken, projectID, tenantID, query, variablesFor(query, args))
+	text, notFound, err := h.execute(c.Request().Context(), params.Name, args, projectID, tenantID, access.InternalToken)
 	audit.Error = errString(err)
 	h.audit(c.Request().Context(), audit)
 	if err != nil {
 		return toolError(req.ID, err)
 	}
-	if params.Name == "get_data" && graphqlDataNull(raw, "getSingleData") {
+	if notFound != "" {
+		return toolIsError(req.ID, notFound)
+	}
+	return toolText(req.ID, text)
+}
+
+// execute runs a tool that already passed edition, access and scope checks.
+// notFound is a soft result (the call worked but found nothing), not an error.
+func (h *Handler) execute(ctx context.Context, name string, args map[string]any, projectID, tenantID, token string) (text, notFound string, err error) {
+	if text, handled, err := h.transportTool(ctx, name, args, projectID, tenantID, token); handled {
+		return text, "", err
+	}
+	if name == "inspect_access_token" && h.opt.System != nil {
+		_, raw, err := h.opt.System.REST(ctx, token, http.MethodGet, "/system/access-tokens/me", nil)
+		if err != nil {
+			return "", "", err
+		}
+		return string(raw), "", nil
+	}
+	query, mapped := operationQuery(name)
+	if !mapped {
+		return "", "", fmt.Errorf("tool %s is registered but has no system operation mapping", name)
+	}
+	if h.opt.System == nil {
+		return "", "", fmt.Errorf("system graphql is not configured")
+	}
+	raw, err := h.opt.System.GraphQL(ctx, token, projectID, tenantID, query, variablesFor(query, args))
+	if err != nil {
+		return "", "", err
+	}
+	if name == "get_data" && graphqlDataNull(raw, "getSingleData") {
 		model, _ := args["model"].(string)
 		id, _ := args["_id"].(string)
-		return toolIsError(req.ID, fmt.Sprintf("document not found: %s/%s", model, id))
+		return "", fmt.Sprintf("document not found: %s/%s", model, id), nil
 	}
-	return toolText(req.ID, string(raw))
+	return string(raw), "", nil
 }
 
 func (h *Handler) localTool(name string, args map[string]any) (string, bool, error) {

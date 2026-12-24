@@ -299,6 +299,16 @@ func (w *CustomResponseWriter) Write(b []byte) (int, error) {
 	return w.ResponseWriter.Write(b)
 }
 
+// Flush passes streaming responses (server-sent events) straight through.
+func (w *CustomResponseWriter) Flush() {
+	if f, ok := w.ResponseWriter.(http.Flusher); ok {
+		f.Flush()
+	}
+}
+
+// Unwrap lets http.ResponseController reach the underlying writer.
+func (w *CustomResponseWriter) Unwrap() http.ResponseWriter { return w.ResponseWriter }
+
 // getFunctionName returns the name of the function being executed
 func getFunctionName(i interface{}) string {
 	val := runtime.FuncForPC(reflect.ValueOf(i).Pointer())
