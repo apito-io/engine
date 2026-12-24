@@ -25,7 +25,12 @@ var allowedHosts = map[string]struct{}{
 	"objects.githubusercontent.com":         {},
 	"release-assets.githubusercontent.com":  {},
 	"github-releases.githubusercontent.com": {},
+	// Release assets of a private repository are fetched through the API with a token.
+	"api.github.com": {},
 }
+
+// tokenHost is the only host a repository token is ever sent to.
+var tokenHost = "api.github.com"
 
 // AllowLocalhostDownloads is for tests (httptest.Server).
 var AllowLocalhostDownloads bool
@@ -63,6 +68,12 @@ func rejectBadURL(raw string) error {
 
 // DownloadVerified fetches url, enforces host/size/sha256, writes destPath.
 func DownloadVerified(ctx context.Context, client *http.Client, rawURL string, expectedSize int64, expectedSHA string, destPath string, maxBytes int64) error {
+	return DownloadVerifiedAuth(ctx, client, rawURL, "", expectedSize, expectedSHA, destPath, maxBytes)
+}
+
+// DownloadVerifiedAuth is DownloadVerified with a repository token, sent only to api.github.com
+// and dropped on any redirect (the asset itself comes from a signed storage URL).
+func DownloadVerifiedAuth(ctx context.Context, client *http.Client, rawURL, token string, expectedSize int64, expectedSHA string, destPath string, maxBytes int64) error {
 	if err := rejectBadURL(rawURL); err != nil {
 		return err
 	}
@@ -81,6 +92,7 @@ func DownloadVerified(ctx context.Context, client *http.Client, rawURL string, e
 		return coded(CodeDownloadFailed, "build request", err)
 	}
 	req.Header.Set("Accept", "application/octet-stream")
+	setRepoAuth(req, token)
 	resp, err := client.Do(req)
 	if err != nil {
 		return coded(CodeDownloadFailed, "download failed", err)
@@ -124,5 +136,15 @@ func boundedRedirects(req *http.Request, via []*http.Request) error {
 	if err := rejectBadURL(req.URL.String()); err != nil {
 		return err
 	}
+	if !strings.EqualFold(req.URL.Hostname(), tokenHost) {
+		req.Header.Del("Authorization")
+	}
 	return nil
+}
+
+func setRepoAuth(req *http.Request, token string) {
+	if token = strings.TrimSpace(token); token != "" && strings.EqualFold(req.URL.Hostname(), tokenHost) {
+		req.Header.Set("Authorization", "Bearer "+token)
+		req.Header.Set("X-GitHub-Api-Version", "2022-11-28")
+	}
 }

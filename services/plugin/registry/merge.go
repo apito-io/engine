@@ -9,6 +9,8 @@ import (
 const (
 	SourceCatalog = "catalog" // installed from the catalog (an install record exists)
 	SourceLocal   = "local"   // placed in the plugins folder by hand or by a build
+	// SourceRepository: installed from a plugin repository (install record with a repository).
+	SourceRepository = "repository"
 )
 
 // InstalledInfo is local host state for a plugin id.
@@ -121,8 +123,40 @@ func mergeOne(e CatalogEntry, info InstalledInfo, engineVer, goos, goarch string
 }
 
 func sourceOrLocal(s string) string {
-	if s == SourceCatalog {
-		return SourceCatalog
+	if s == SourceCatalog || s == SourceRepository {
+		return s
 	}
 	return SourceLocal
+}
+
+// WithRepositories adds repository entries to the signed catalog. The signed catalog wins for a
+// plugin it can install, unless the plugin was installed from a repository (fromRepo[id]), in
+// which case its repository entry is the one that offers updates.
+func WithRepositories(cat *Catalog, repo []CatalogEntry, fromRepo map[string]bool) *Catalog {
+	if len(repo) == 0 {
+		return cat
+	}
+	out := &Catalog{}
+	if cat != nil {
+		out.SchemaVersion, out.GeneratedAt = cat.SchemaVersion, cat.GeneratedAt
+		out.Plugins = append(out.Plugins, cat.Plugins...)
+	}
+	for _, e := range repo {
+		idx := -1
+		for i := range out.Plugins {
+			if out.Plugins[i].ID == e.ID {
+				idx = i
+				break
+			}
+		}
+		switch {
+		case idx < 0:
+			out.Plugins = append(out.Plugins, e)
+		case out.Plugins[idx].SourceRepository != "":
+			// Two repositories offer the same id: keep the first.
+		case fromRepo[e.ID] || installable(&out.Plugins[idx]) != nil:
+			out.Plugins[idx] = e
+		}
+	}
+	return out
 }

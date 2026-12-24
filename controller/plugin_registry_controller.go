@@ -36,6 +36,9 @@ type pluginCatalogResponse struct {
 	Arch            string                  `json:"arch"`
 	EngineVersion   string                  `json:"engine_version"`
 	Plugins         []registry.MergedPlugin `json:"plugins"`
+	// Official is the default signed repository; Repositories are the ones added here.
+	Official     officialRepository        `json:"official"`
+	Repositories []registry.RepositoryView `json:"repositories"`
 }
 
 type pluginInstallRequest struct {
@@ -75,13 +78,18 @@ func (pc *PluginV2Controller) registryClient() (*registry.Client, error) {
 
 func (pc *PluginV2Controller) installer() (*registry.Installer, error) {
 	client, err := pc.registryClient()
+	repos := pc.repositoryCatalog()
 	if err != nil {
-		return nil, err
+		if n, _ := repos.Store.List(); len(n) == 0 {
+			return nil, err
+		}
+		client = nil // no signed catalog key: repositories still work
 	}
 	return &registry.Installer{
 		PluginPath:    pc.Server.Cfg.PluginPath,
 		EngineVersion: pc.Server.Cfg.EngineVersion,
 		Client:        client,
+		Repos:         repos,
 		HotLoad: func(id string) error {
 			_, err := pc.hotReloadPlugin(id)
 			return err
@@ -152,7 +160,7 @@ func registryHTTPStatus(err error) int {
 		return http.StatusInternalServerError
 	}
 	switch re.Code {
-	case registry.CodeNotFound:
+	case registry.CodeNotFound, registry.CodeRepoNotFound:
 		return http.StatusNotFound
 	case registry.CodeInUse:
 		return http.StatusConflict
@@ -204,6 +212,9 @@ func (pc *PluginV2Controller) localInstalled() map[string]registry.InstalledInfo
 		}
 		if rec, err := registry.ReadInstallRecord(pc.Server.Cfg.PluginPath, id); err == nil && rec != nil && rec.State != "uninstalled" {
 			info.Source = registry.SourceCatalog
+			if rec.Repository != "" {
+				info.Source = registry.SourceRepository
+			}
 		}
 		if cache := pc.Server.TryGetPlugin(id); cache != nil {
 			if cache.Client != nil && !cache.Client.Exited() {
@@ -256,6 +267,8 @@ func (pc *PluginV2Controller) GetPluginCatalog(c echo.Context) error {
 		Arch:            runtime.GOARCH,
 		EngineVersion:   cfg.EngineVersion,
 		Plugins:         []registry.MergedPlugin{},
+		Official:        officialRepository{URL: cfg.PluginRegistryURL, Enabled: cfg.PluginRemoteRegistryEnabled},
+		Repositories:    []registry.RepositoryView{},
 	}
 	installed := pc.localInstalled()
 	if !cfg.PluginRemoteRegistryEnabled {
@@ -263,20 +276,34 @@ func (pc *PluginV2Controller) GetPluginCatalog(c echo.Context) error {
 		resp.Plugins = overlayCatalogContributions(registry.Merge(nil, installed, cfg.EngineVersion, runtime.GOOS, runtime.GOARCH))
 		return c.JSON(http.StatusOK, resp)
 	}
-	client, err := pc.registryClient()
-	if err != nil {
-		return writeRegistryErr(c, err)
+	ctx := c.Request().Context()
+	force := c.QueryParam("refresh") == "1" || c.QueryParam("refresh") == "true"
+	repoEntries, views, rerr := pc.repositoryCatalog().Read(ctx, force)
+	if rerr == nil {
+		resp.Repositories = views
 	}
-	cat, digest, err := client.Get(c.Request().Context())
+	fromRepo := map[string]bool{}
+	for id, info := range installed {
+		if info.Source == registry.SourceRepository {
+			fromRepo[id] = true
+		}
+	}
+	var cat *registry.Catalog
+	client, err := pc.registryClient()
+	if err == nil {
+		var digest string
+		cat, digest, err = client.Get(ctx)
+		resp.CatalogDigest = digest
+	}
 	if err != nil {
 		resp.RegistryError = err.Error()
-		resp.Message = "registry unavailable; showing locally installed plugins"
-		resp.Plugins = overlayCatalogContributions(registry.Merge(nil, installed, cfg.EngineVersion, runtime.GOOS, runtime.GOARCH))
-		return c.JSON(http.StatusOK, resp)
+		resp.Official.Error = err.Error()
+		resp.Message = "signed registry unavailable; showing repositories and locally installed plugins"
+	} else {
+		resp.Message = "ok"
 	}
-	resp.CatalogDigest = digest
-	resp.Message = "ok"
-	resp.Plugins = overlayCatalogContributions(registry.Merge(cat, installed, cfg.EngineVersion, runtime.GOOS, runtime.GOARCH))
+	merged := registry.WithRepositories(cat, repoEntries, fromRepo)
+	resp.Plugins = overlayCatalogContributions(registry.Merge(merged, installed, cfg.EngineVersion, runtime.GOOS, runtime.GOARCH))
 	return c.JSON(http.StatusOK, resp)
 }
 

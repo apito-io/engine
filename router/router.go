@@ -278,6 +278,12 @@ func InitRouter(cfg *models.Config) (*echo.Echo, error) {
 			pluginRoutes.POST("/install", pluginV2Ctrl.InstallPlugin)
 			pluginRoutes.POST("/:id/update", pluginV2Ctrl.UpdatePlugin)
 			pluginRoutes.DELETE("/:id", pluginV2Ctrl.UninstallPlugin)
+			// Plugin repositories: GitHub repositories next to the signed catalog (super admin).
+			pluginRoutes.GET("/repositories", pluginV2Ctrl.ListPluginRepositories)
+			pluginRoutes.POST("/repositories", pluginV2Ctrl.CreatePluginRepository)
+			pluginRoutes.PATCH("/repositories/:id", pluginV2Ctrl.UpdatePluginRepository)
+			pluginRoutes.DELETE("/repositories/:id", pluginV2Ctrl.DeletePluginRepository)
+			pluginRoutes.POST("/repositories/:id/check", pluginV2Ctrl.CheckPluginRepository)
 
 			pluginRoutes.POST("", pluginV2Ctrl.CreateOrUpdatePlugin)
 			pluginRoutes.PUT("/:id", pluginV2Ctrl.CreateOrUpdatePlugin)

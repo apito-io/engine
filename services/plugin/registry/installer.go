@@ -16,6 +16,8 @@ type Installer struct {
 	PluginPath    string
 	EngineVersion string
 	Client        *Client
+	// Repos are the plugin repositories (nil: only the signed catalog).
+	Repos         *RepositoryCatalog
 	HTTP          *http.Client
 	MaxBytes      int64
 	GOOS          string
@@ -55,7 +57,9 @@ func installable(e *CatalogEntry) error {
 	case "deprecated":
 		return coded(CodeNotInstallable, "plugin is deprecated", nil)
 	}
-	if strings.ToLower(e.Trust) != "official" && strings.ToLower(e.Trust) != "community" {
+	trust := strings.ToLower(e.Trust)
+	fromRepo := e.SourceRepository != "" && (trust == RepoKindThirdParty || trust == RepoKindPrivate)
+	if trust != "official" && trust != "community" && !fromRepo {
 		return coded(CodeNotInstallable, "unknown trust "+e.Trust, nil)
 	}
 	if len(e.Releases) == 0 {
@@ -66,13 +70,9 @@ func installable(e *CatalogEntry) error {
 
 // Install downloads and atomically promotes a catalog plugin.
 func (in *Installer) Install(ctx context.Context, id, version, actor string) (*InstallRecord, error) {
-	cat, digest, err := in.Client.Get(ctx)
+	entry, digest, token, err := in.resolve(ctx, id)
 	if err != nil {
 		return nil, err
-	}
-	entry := cat.Find(id)
-	if entry == nil {
-		return nil, coded(CodeNotFound, "plugin not in signed catalog", nil)
 	}
 	if version != "" && version != entry.PluginVersion && version != entry.Runtime.Version {
 		return nil, coded(CodeNotFound, "requested version is not the approved catalog version", nil)
@@ -100,7 +100,7 @@ func (in *Installer) Install(ctx context.Context, id, version, actor string) (*I
 
 	zipPath := filepath.Join(stagingRoot, "plugin.zip")
 	extractDir := filepath.Join(stagingRoot, "extract")
-	if err := DownloadVerified(ctx, in.http(), rel.URL, rel.Size, rel.SHA256, zipPath, in.MaxBytes); err != nil {
+	if err := DownloadVerifiedAuth(ctx, in.http(), rel.URL, token, rel.Size, rel.SHA256, zipPath, in.MaxBytes); err != nil {
 		return nil, err
 	}
 	if err := SafeExtractZip(zipPath, extractDir, entry.Runtime.BinaryPath, 0); err != nil {
@@ -148,6 +148,7 @@ func (in *Installer) Install(ctx context.Context, id, version, actor string) (*I
 		State:           "installed",
 		PreviousVersion: previousVersion,
 		SourceURL:       rel.URL,
+		Repository:      entry.SourceRepository,
 	}
 	if err := writeInstallRecord(in.PluginPath, rec); err != nil {
 		return nil, err
@@ -161,6 +162,40 @@ func (in *Installer) Install(ctx context.Context, id, version, actor string) (*I
 		}
 	}
 	return &rec, nil
+}
+
+// resolve finds the entry to install. A plugin installed from a repository keeps updating from
+// repositories; otherwise the signed catalog wins and repositories are asked when it does not
+// list the plugin (or lists it only as a stub).
+func (in *Installer) resolve(ctx context.Context, id string) (entry *CatalogEntry, digest, token string, err error) {
+	fromRepo := false
+	if rec, rerr := ReadInstallRecord(in.PluginPath, id); rerr == nil && rec != nil && rec.Repository != "" && rec.State == "installed" {
+		fromRepo = true
+	}
+	var catErr error
+	if in.Client != nil && !fromRepo {
+		cat, d, gerr := in.Client.Get(ctx)
+		if gerr != nil {
+			catErr = gerr
+		} else if e := cat.Find(id); e != nil && installable(e) == nil {
+			return e, d, "", nil
+		} else if e != nil {
+			catErr = installable(e)
+		}
+	}
+	if in.Repos != nil {
+		e, tok, rerr := in.Repos.Find(ctx, id)
+		if e != nil {
+			return e, "repository:" + e.SourceRepository + "@" + e.PluginVersion, tok, nil
+		}
+		if rerr != nil && catErr == nil {
+			catErr = rerr
+		}
+	}
+	if catErr != nil {
+		return nil, "", "", catErr
+	}
+	return nil, "", "", coded(CodeNotFound, "plugin is not in the signed catalog or any repository", nil)
 }
 
 // Update installs the currently approved catalog version.

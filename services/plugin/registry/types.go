@@ -36,6 +36,8 @@ type CatalogEntry struct {
 	Releases        []ReleaseAsset        `json:"releases"`
 	Approval        *ApprovalMeta         `json:"approval,omitempty"`
 	Contributions   *plugin.Contributions `json:"contributions,omitempty"`
+	// SourceRepository is the plugin repository the entry came from (empty: the signed catalog).
+	SourceRepository string `json:"source_repository,omitempty"`
 }
 
 // RuntimeContract must match repository config.yml.
@@ -82,6 +84,8 @@ type InstallRecord struct {
 	State           string    `json:"state"` // installed | rolled_back | uninstalled
 	PreviousVersion string    `json:"previous_version,omitempty"`
 	SourceURL       string    `json:"source_url,omitempty"`
+	// Repository is the plugin repository it was installed from (empty: the signed catalog).
+	Repository string `json:"repository,omitempty"`
 }
 
 // MergedPlugin is catalog + local install/health.
