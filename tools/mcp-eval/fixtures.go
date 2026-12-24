@@ -33,7 +33,7 @@ const (
 
 type fieldDef struct {
 	Label, Type, Sub, Input string
-	Validation         map[string]any
+	Validation              map[string]any
 }
 
 type modelDef struct {
@@ -385,8 +385,32 @@ func (a *Admin) liveSnapshot(ctx context.Context) string {
 		if err != nil {
 			return ""
 		}
-		raw, _ := json.Marshal(jsonField(d["schemaPreview"]))
+		raw, _ := json.Marshal(dropDerived(jsonField(d["schemaPreview"])))
 		b.Write(raw)
 	}
 	return b.String()
+}
+
+// dropDerived removes flags the engine derives in memory (has_connections is
+// set on the cached model by any projectModelsInfo read and cleared by a cache
+// rebuild). Connections themselves are still compared.
+func dropDerived(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		out := make(map[string]any, len(t))
+		for k, x := range t {
+			if k == "has_connections" {
+				continue
+			}
+			out[k] = dropDerived(x)
+		}
+		return out
+	case []any:
+		out := make([]any, len(t))
+		for i, x := range t {
+			out[i] = dropDerived(x)
+		}
+		return out
+	}
+	return v
 }

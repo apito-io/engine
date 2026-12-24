@@ -24,7 +24,8 @@ order_customer:
   calls:
     - {tool: use_project, args: {project_id: mcp_eval}}
     - {tool: query_data, args: {action: list, model: order, where: {number: {eq: ORD-1003}}}}
-  answer: ORD-1003 total 3000, placed by Alice Rahman
+    - {tool: query_data, args: {action: related, model: order, id: '{{find:"id":"([0-9A-Z]{26})"}}', related: customer}}
+  answer: 'ORD-1003 total 3000, placed by {{find:"name":"([^"]+)"}}' 
 add_supplier_model:
   calls:
     - {tool: use_project, args: {project_id: mcp_eval}}

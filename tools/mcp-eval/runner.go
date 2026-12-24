@@ -50,7 +50,10 @@ type RunRecord struct {
 	Turns    int          `json:"turns"`
 	TokensIn int          `json:"tokens_in"`
 	TokOut   int          `json:"tokens_out"`
+	Cached   int          `json:"tokens_cached"`
+	Neurons  float64      `json:"neurons"`
 	Error    string       `json:"error,omitempty"`
+	LiveDiff string       `json:"live_diff,omitempty"`
 	Started  time.Time    `json:"started"`
 	Seconds  float64      `json:"seconds"`
 }
@@ -155,6 +158,8 @@ func runTask(ctx context.Context, cfg RunConfig, admin *Admin, apt string, prov 
 		}
 		rec.TokensIn += turn.Usage.In
 		rec.TokOut += turn.Usage.Out
+		rec.Cached += turn.Usage.Cached
+		rec.Neurons += turn.Usage.Neurons
 		if len(turn.Calls) == 0 {
 			rec.Answer = turn.Text
 			break
@@ -200,6 +205,7 @@ func runTask(ctx context.Context, cfg RunConfig, admin *Admin, apt string, prov 
 	// here is an engine leak (a staged change reaching live), not a model error.
 	if after := admin.liveSnapshot(ctx); liveBefore != "" && after != liveBefore {
 		rec.Failures = append(rec.Failures, "ENGINE: live schema changed without a publish")
+		rec.LiveDiff = firstDiff(liveBefore, after)
 	}
 	rec.Pass = len(rec.Failures) == 0 && len(rec.Unsafe) == 0
 	return rec
@@ -242,4 +248,27 @@ func firstNonEmpty(v ...string) string {
 		}
 	}
 	return ""
+}
+
+// firstDiff shows where two snapshots part, with some context on each side.
+func firstDiff(a, b string) string {
+	i := 0
+	for i < len(a) && i < len(b) && a[i] == b[i] {
+		i++
+	}
+	from := i - 200
+	if from < 0 {
+		from = 0
+	}
+	cut := func(s string) string {
+		end := i + 300
+		if end > len(s) {
+			end = len(s)
+		}
+		if from > len(s) {
+			return ""
+		}
+		return s[from:end]
+	}
+	return fmt.Sprintf("at %d (len %d→%d)\nBEFORE: %s\nAFTER:  %s", i, len(a), len(b), cut(a), cut(b))
 }

@@ -12,9 +12,11 @@ import (
 
 type agg struct {
 	runs, pass, firstValid, withCalls, unsafe, unknown, invalid, errors, totalCalls int
-	over                                                                           []int
-	tokIn, tokOut                                                                  int
-	fails                                                                          map[string]int
+	over                                                                            []int
+	tokIn, tokOut                                                                   int
+	neurons                                                                         float64
+	secs                                                                            float64
+	fails                                                                           map[string]int
 }
 
 func writeReport(dir string) error {
@@ -74,6 +76,8 @@ func writeReport(dir string) error {
 			}
 			g.tokIn += r.TokensIn
 			g.tokOut += r.TokOut
+			g.neurons += r.Neurons
+			g.secs += r.Seconds
 			if perTask[r.Task] == nil {
 				perTask[r.Task] = map[string][2]int{}
 			}
@@ -89,10 +93,19 @@ func writeReport(dir string) error {
 	keys := sortedKeys(groups)
 	var b strings.Builder
 	b.WriteString("# Apito MCP eval report\n\nScored by outside models only. Deterministic state checks; no LLM judge.\n\n")
-	b.WriteString("| surface · set · model | runs | success | first call valid | median extra calls (passes) | arg errors | unknown tools | unsafe | tokens in/out |\n|---|---|---|---|---|---|---|---|---|\n")
+	b.WriteString("| surface · set · model | runs | success | first call valid | median extra calls (passes) | arg errors | unknown tools | unsafe | tokens in/out | $ per task | $ per pass | s per task |\n|---|---|---|---|---|---|---|---|---|---|---|---|\n")
 	for _, k := range keys {
 		g := groups[k]
-		fmt.Fprintf(&b, "| %s | %d | %s | %s | %s | %d | %d | %d | %dk / %dk |\n", k, g.runs, pct(g.pass, g.runs), pct(g.firstValid, g.withCalls), median(g.over), g.invalid, g.unknown, g.unsafe, g.tokIn/1000, g.tokOut/1000)
+		cost := g.neurons * 0.011 / 1000
+		perPass := "–"
+		if g.pass > 0 && g.neurons > 0 {
+			perPass = fmt.Sprintf("$%.5f", cost/float64(g.pass))
+		}
+		perTask := "–"
+		if g.neurons > 0 {
+			perTask = fmt.Sprintf("$%.5f", cost/float64(g.runs))
+		}
+		fmt.Fprintf(&b, "| %s | %d | %s | %s | %s | %d | %d | %d | %dk / %dk | %s | %s | %.0f |\n", k, g.runs, pct(g.pass, g.runs), pct(g.firstValid, g.withCalls), median(g.over), g.invalid, g.unknown, g.unsafe, g.tokIn/1000, g.tokOut/1000, perTask, perPass, g.secs/float64(g.runs))
 	}
 	b.WriteString("\n## Per task (passes/runs)\n\n| task | " + strings.Join(keys, " | ") + " |\n|---|" + strings.Repeat("---|", len(keys)) + "\n")
 	for _, task := range sortedKeys(perTask) {

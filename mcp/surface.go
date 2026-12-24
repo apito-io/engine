@@ -123,11 +123,23 @@ var surface = []ToolSpec{
 	{
 		Name: "query_data", Title: "Read documents", Kind: KindRead, Idempotent: true,
 		Description: "Read documents (rows) of a model. list = paged documents with optional search and where filter; get = one document by id; " +
+			"related = documents linked to one document through a relation (e.g. the customer of an order, the orders of a customer; relation links are not in data, so use this instead of guessing filters); " +
 			"revisions = history of a document; probe_public = what the public API returns for a document. To change documents use manage_data. " +
 			"Example: {\"action\": \"list\", \"model\": \"product\", \"limit\": 10}",
 		Actions: []ActionSpec{
 			{Name: "list", Op: "list_data", Summary: "Paged documents.", Example: map[string]any{"action": "list", "model": "product", "limit": 10}},
 			{Name: "get", Op: "get_data", Summary: "One document.", Params: []Param{{Name: "id", Description: "Document id (results[].id from query_data list)."}}, Example: map[string]any{"action": "get", "model": "product", "id": "abc123"}},
+			{Name: "related", Local: "related_data", Summary: "Documents linked to one document through a relation.",
+				Params: []Param{
+					{Name: "model", Type: "string", Required: true, Description: "Model of the document you start from (e.g. order)."},
+					{Name: "id", Type: "string", Required: true, Description: "Id of that document (results[].id from query_data list)."},
+					{Name: "related", Type: "string", Required: true, Description: "Related model to list (e.g. customer). query_schema(action: get_model) shows each model's connections."},
+					{Name: "known_as", Type: "string", Description: "Relation name; only needed when two relations link the same models."},
+					{Name: "where", Type: "object", Description: "Optional filter on the related documents, same shape as list."},
+					{Name: "limit", Type: "integer", Description: "Page size (default 20)."},
+					{Name: "page", Type: "integer", Description: "Page number from 1."},
+				},
+				Example: map[string]any{"action": "related", "model": "order", "id": "abc123", "related": "customer"}},
 			{Name: "revisions", Op: "list_document_revisions", Summary: "Document history.", Params: []Param{{Name: "id", Description: "Document id."}}},
 			{Name: "probe_public", Op: "probe_public_document", Summary: "Public API view of a document.", Params: []Param{{Name: "id", Description: "Document id."}}},
 		},

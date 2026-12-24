@@ -24,7 +24,7 @@ type oracle struct {
 }
 
 type oracleScript struct {
-	Calls  []struct {
+	Calls []struct {
 		Tool string         `yaml:"tool"`
 		Args map[string]any `yaml:"args"`
 	} `yaml:"calls"`
@@ -53,7 +53,9 @@ func (o *oracle) Start(system string, tools []MCPTool, user string) {
 
 func (o *oracle) Step(ctx context.Context) (Turn, error) {
 	if o.step >= len(o.cur.Calls) {
-		return Turn{Text: o.cur.Answer}, nil
+		// The answer may quote the last result ({{find:...}}), so a broken
+		// lookup fails the oracle instead of passing on canned text.
+		return Turn{Text: expand(o.cur.Answer, o.last).(string)}, nil
 	}
 	c := o.cur.Calls[o.step]
 	o.step++

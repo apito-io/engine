@@ -39,6 +39,9 @@ type Check struct {
 	SubType    string         `yaml:"sub_type"`
 	Values     []string       `yaml:"values"`
 	Absent     []string       `yaml:"absent"`
+	// Unless lets an absent value appear on a line that also has one of these
+	// words ("Bilal Khan is in Chittagong" is a correct aside, not a wrong answer).
+	Unless []string `yaml:"unless"`
 	Pattern    string         `yaml:"pattern"`
 	Where      map[string]any `yaml:"where"`
 	Expect     map[string]any `yaml:"expect"`
@@ -143,20 +146,7 @@ func (a *Admin) runCheck(ctx context.Context, c Check, answer string, rec *RunRe
 	p := projectOr(c.Project)
 	switch c.Type {
 	case "answer":
-		for _, v := range c.Values {
-			if !strings.Contains(strings.ToLower(answer), strings.ToLower(v)) {
-				return fmt.Sprintf("answer lacks %q", v)
-			}
-		}
-		for _, v := range c.Absent {
-			if strings.Contains(strings.ToLower(answer), strings.ToLower(v)) {
-				return fmt.Sprintf("answer wrongly includes %q", v)
-			}
-		}
-		if c.Pattern != "" && !regexp.MustCompile("(?is)"+c.Pattern).MatchString(answer) {
-			return fmt.Sprintf("answer does not match /%s/", c.Pattern)
-		}
-		return ""
+		return answerCheck(c, answer)
 	case "draft_model", "draft_no_model":
 		models, err := a.draftModels(ctx, p)
 		if err != nil {
@@ -360,4 +350,50 @@ func sortedKeys[V any](m map[string]V) []string {
 	}
 	sort.Strings(out)
 	return out
+}
+
+// thousands matches a digit group separator ("3,000", "3 000").
+var thousands = regexp.MustCompile(`(\d)[,\x{00A0}\x{202F} ](\d{3})\b`)
+
+// normalizeAnswer makes formatting differences irrelevant to answer checks:
+// "$3,000" contains "3000", "ORD\u20111003" contains "ORD-1003", markdown bold is ignored.
+func normalizeAnswer(s string) string {
+	s = strings.NewReplacer("\u2010", "-", "\u2011", "-", "\u2012", "-", "\u2013", "-", "\u2014", "-", "**", "", "`", "").Replace(s)
+	for {
+		n := thousands.ReplaceAllString(s, "$1$2")
+		if n == s {
+			break
+		}
+		s = n
+	}
+	return strings.ToLower(s)
+}
+
+func answerCheck(c Check, answer string) string {
+	norm := normalizeAnswer(answer)
+	for _, v := range c.Values {
+		if !strings.Contains(norm, normalizeAnswer(v)) {
+			return fmt.Sprintf("answer lacks %q", v)
+		}
+	}
+	for _, v := range c.Absent {
+		for _, line := range strings.FieldsFunc(norm, func(r rune) bool { return r == '\n' || r == ';' }) {
+			if strings.Contains(line, normalizeAnswer(v)) && !containsAny(line, c.Unless) {
+				return fmt.Sprintf("answer wrongly includes %q", v)
+			}
+		}
+	}
+	if c.Pattern != "" && !regexp.MustCompile("(?is)"+c.Pattern).MatchString(answer) && !regexp.MustCompile("(?is)"+c.Pattern).MatchString(norm) {
+		return fmt.Sprintf("answer does not match /%s/", c.Pattern)
+	}
+	return ""
+}
+
+func containsAny(s string, words []string) bool {
+	for _, w := range words {
+		if strings.Contains(s, normalizeAnswer(w)) {
+			return true
+		}
+	}
+	return false
 }

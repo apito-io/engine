@@ -20,7 +20,7 @@
   optimal: 3
   checks:
     - {type: answer, values: [Alice, Chen]}
-    - {type: answer, absent: [Bilal, Dana]}
+    - {type: answer, absent: [Bilal, Dana], unless: [Chittagong, Sylhet]}
 
 - id: gold_customers
   category: data_read

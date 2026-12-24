@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"os"
 	"sort"
 	"strings"
 	"time"
@@ -26,7 +27,10 @@ type Call struct {
 	Raw  string // arguments as the model sent them (for made-up-JSON detection)
 }
 
-type Usage struct{ In, Out int }
+type Usage struct {
+	In, Out, Cached int
+	Neurons         float64 // Workers AI billing unit ($0.011 per 1000)
+}
 
 // Provider runs a chat with tools. History is kept inside the provider in
 // its own wire format, so model-specific fields (Gemini thought signatures,
@@ -46,6 +50,8 @@ func newProvider(spec string) (Provider, error) {
 	switch kind {
 	case "oracle":
 		return newOracle(model)
+	case "workers":
+		return newWorkers(model)
 	case "gemini":
 		key, err := keychain("apito-eval-gemini")
 		if err != nil {
@@ -126,11 +132,15 @@ func (p *openaiCompat) Step(ctx context.Context) (Turn, error) {
 			Message map[string]any `json:"message"`
 		} `json:"choices"`
 		Usage struct {
-			Prompt     int `json:"prompt_tokens"`
-			Completion int `json:"completion_tokens"`
+			Prompt     int     `json:"prompt_tokens"`
+			Completion int     `json:"completion_tokens"`
+			Neurons    float64 `json:"neurons"`
+			Details    struct {
+				Cached int `json:"cached_tokens"`
+			} `json:"prompt_tokens_details"`
 		} `json:"usage"`
 	}
-	body := map[string]any{"model": p.model, "messages": p.msgs, "tools": p.tools, "tool_choice": "auto"}
+	body := map[string]any{"model": p.model, "messages": p.msgs, "tools": p.tools, "tool_choice": "auto", "max_tokens": 4096}
 	if err := postJSON(ctx, p.base+"/chat/completions", map[string]string{"Authorization": "Bearer " + p.key}, body, &out); err != nil {
 		return Turn{}, err
 	}
@@ -138,8 +148,16 @@ func (p *openaiCompat) Step(ctx context.Context) (Turn, error) {
 		return Turn{}, fmt.Errorf("no choices")
 	}
 	msg := out.Choices[0].Message
-	keep := map[string]any{"role": "assistant", "content": msg["content"]}
-	turn := Turn{Usage: Usage{out.Usage.Prompt, out.Usage.Completion}}
+	if os.Getenv("MCP_EVAL_DEBUG") != "" {
+		raw, _ := json.Marshal(msg)
+		fmt.Fprintln(os.Stderr, "DEBUG", p.label, truncate(string(raw), 800))
+	}
+	content := msg["content"]
+	if content == nil {
+		content = "" // Workers AI rejects assistant messages with null content
+	}
+	keep := map[string]any{"role": "assistant", "content": content}
+	turn := Turn{Usage: Usage{In: out.Usage.Prompt, Out: out.Usage.Completion, Cached: out.Usage.Details.Cached, Neurons: out.Usage.Neurons}}
 	turn.Text, _ = msg["content"].(string)
 	if tcs, ok := msg["tool_calls"].([]any); ok && len(tcs) > 0 {
 		keep["tool_calls"] = tcs
@@ -213,7 +231,7 @@ func (g *gemini) Step(ctx context.Context) (Turn, error) {
 		content["role"] = "model"
 	}
 	g.contents = append(g.contents, content) // verbatim: keeps thoughtSignature
-	turn := Turn{Usage: Usage{out.Usage.In, out.Usage.Out}}
+	turn := Turn{Usage: Usage{In: out.Usage.In, Out: out.Usage.Out}}
 	parts, _ := content["parts"].([]any)
 	for i, part := range parts {
 		m, _ := part.(map[string]any)
@@ -240,6 +258,7 @@ func (g *gemini) AddResults(calls []Call, results []string) {
 // listModels prints the tool-capable models each configured provider offers,
 // so model ids are picked from what exists today rather than guessed.
 func listModels(ctx context.Context) {
+	listWorkersModels(ctx)
 	if key, err := keychain("apito-eval-gemini"); err == nil {
 		var out struct {
 			Models []struct {

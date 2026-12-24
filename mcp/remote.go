@@ -463,6 +463,11 @@ func (h *Handler) runLocal(ctx context.Context, name string, args map[string]any
 			out["note"] = "Read-only connection: manage_* tools are hidden."
 		}
 		return out, nil
+	case "related_data":
+		if projectID == "" {
+			return nil, &toolErr{Error: "No project selected.", Fix: "Call list_projects, then use_project(project_id). Then repeat this call."}
+		}
+		return h.relatedData(ctx, args, projectID, tenantID, access.InternalToken)
 	case "get_guide":
 		topic := str(args["topic"])
 		if text, ok := guideText(topic); ok {
@@ -471,6 +476,86 @@ func (h *Handler) runLocal(ctx context.Context, name string, args map[string]any
 		return nil, &toolErr{Error: fmt.Sprintf("no guide %q.", topic), ValidValues: guideTopics()}
 	}
 	return nil, &toolErr{Error: "unknown local action " + name}
+}
+
+// relatedData lists the documents linked to one document. The engine's
+// connection filter lists `model` anchored at a document of `to_model` when
+// connection_type is forward, for has_one and has_many alike; relation_type is
+// the relation as seen from the anchor model.
+func (h *Handler) relatedData(ctx context.Context, args map[string]any, projectID, tenantID, token string) (any, *toolErr) {
+	from := strings.TrimSpace(str(args["model"]))
+	id := strings.TrimSpace(str(args["id"]))
+	related := strings.TrimSpace(str(args["related"]))
+	knownAs := strings.TrimSpace(str(args["known_as"]))
+	notFound := &toolErr{Error: fmt.Sprintf("model %q not found.", from), Fix: "Use a name from query_schema(action: \"list_models\")."}
+	info, e := h.runOp(ctx, "get_model_schema", map[string]any{"model_name": from}, projectID, tenantID, token)
+	if e != nil {
+		return nil, e
+	}
+	list, _ := info.([]any)
+	if len(list) == 0 {
+		return nil, notFound
+	}
+	model, _ := list[0].(map[string]any)
+	if model == nil || !strings.EqualFold(str(model["name"]), from) {
+		return nil, notFound
+	}
+	conns, _ := model["connections"].([]any)
+	var match map[string]any
+	options := []string{}
+	for _, c := range conns {
+		m, ok := c.(map[string]any)
+		if !ok {
+			continue
+		}
+		name, ka := str(m["model"]), str(m["known_as"])
+		label := name
+		if ka != "" {
+			label += " (known_as " + ka + ")"
+		}
+		options = append(options, label)
+		if !strings.EqualFold(name, related) || (knownAs != "" && !strings.EqualFold(ka, knownAs)) {
+			continue
+		}
+		if match != nil {
+			return nil, &toolErr{Error: fmt.Sprintf("%s has more than one relation to %s.", from, related), ValidValues: options, Fix: "Repeat with known_as set to one of the relation names."}
+		}
+		match = m
+	}
+	if match == nil {
+		e := &toolErr{Error: fmt.Sprintf("%s has no relation to %q.", from, related), ValidValues: options, Fix: "Use one of the related models in valid_values."}
+		if len(options) == 0 {
+			e.Fix = from + " has no relations; read its fields with query_schema(action: \"get_model\")."
+		}
+		return nil, e
+	}
+	related = str(match["model"])
+	conn := map[string]any{
+		"_id":             id,
+		"model":           related,
+		"to_model":        str(model["name"]),
+		"relation_type":   str(match["relation"]),
+		"connection_type": "forward",
+	}
+	if ka := str(match["known_as"]); ka != "" {
+		conn["known_as"] = ka
+	}
+	vars := map[string]any{"model": related, "connection": conn, "limit": clampListLimit(args["limit"])}
+	if w, ok := args["where"]; ok {
+		vars["where"] = w
+	}
+	if p, ok := args["page"]; ok {
+		vars["page"] = p
+	}
+	payload, e := h.runOp(ctx, "list_related_data", vars, projectID, tenantID, token)
+	if e != nil {
+		return nil, e
+	}
+	if m, ok := payload.(map[string]any); ok {
+		m["relation"] = fmt.Sprintf("%s %s %s", str(model["name"]), str(match["relation"]), related)
+		return m, nil
+	}
+	return payload, nil
 }
 
 func toolJSON(id any, payload any) jsonRPC {

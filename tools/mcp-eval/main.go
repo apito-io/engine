@@ -27,6 +27,9 @@ func main() {
 	repeats := fs.Int("repeats", 1, "runs per task per model")
 	label := fs.String("label", "v2", "surface label for the report (v1 | v2)")
 	out := fs.String("out", "runs", "output directory")
+	project := fs.String("project", "mcp_eval", "gql: eval project id")
+	query := fs.String("q", "", "gql: GraphQL document")
+	vars := fs.String("vars", "", "gql: JSON variables")
 	_ = fs.Parse(args)
 	ctx := context.Background()
 
@@ -48,10 +51,24 @@ func main() {
 		docs := must(admin.docs(ctx, "mcp_eval", "order", nil))
 		b, _ = json.MarshalIndent(docs, "", "  ")
 		fmt.Println(string(b))
+	case "gql":
+		admin := must(NewAdmin(ctx, *base))
+		var v map[string]any
+		if *vars != "" {
+			check(json.Unmarshal([]byte(*vars), &v))
+		}
+		d, err := admin.GQL(ctx, *project, "", *query, v)
+		if err != nil {
+			fmt.Println("error:", err)
+		}
+		b, _ := json.MarshalIndent(d, "", "  ")
+		fmt.Println(string(b))
 	case "models":
 		listModels(ctx)
 	case "run":
 		check(runAll(ctx, RunConfig{Base: *base, Models: *models, TasksDir: *tasksDir, Set: *set, Only: *only, Repeats: *repeats, Label: *label, Out: *out}))
+	case "rescore":
+		check(rescore(*out, *tasksDir))
 	case "report":
 		check(writeReport(*out))
 	default:
@@ -60,7 +77,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: mcp-eval seed|reset|inspect|models|run|report [flags]")
+	fmt.Fprintln(os.Stderr, "usage: mcp-eval seed|reset|inspect|gql|models|run|rescore|report [flags]")
 	os.Exit(2)
 }
 

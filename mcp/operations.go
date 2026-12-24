@@ -94,7 +94,7 @@ func aliasArgs(name string, args map[string]any) map[string]any {
 var operations = map[string]string{
 	"list_projects":                     `query { listProjects { id name description project_type } }`,
 	"list_models":                       `query($model_name: String) { projectModelsInfo(model_name: $model_name) { name } }`,
-	"get_model_schema":                  `query($model_name: String) { projectModelsInfo(model_name: $model_name) { name fields { identifier field_type } } }`,
+	"get_model_schema":                  `query($model_name: String) { projectModelsInfo(model_name: $model_name) { name fields { identifier field_type } connections { model relation known_as } } }`,
 	"get_schema_versioning_status":      `query { schemaVersioningStatus { enabled has_draft changeset_id pending_operations } }`,
 	"get_schema_preview":                `query($source: String, $version: Int) { schemaPreview(source: $source, version: $version) }`,
 	"get_effective_schema":              `query { schemaPreview(source: "effective") }`,
@@ -127,6 +127,7 @@ var operations = map[string]string{
 	"get_public_graphql_model_map":      `query { projectModelsInfo { name } }`,
 	"probe_public_document":             `query($model_name: String, $id: String!) { getSingleData(model: $model_name, _id: $id) { id } }`,
 	"get_data":                          `query($model: String, $_id: String!) { getSingleData(model: $model, _id: $_id) { id data meta { created_at updated_at status } } }`,
+	"list_related_data":                 `query($model: String!, $limit: Int, $page: Int, $where: JSON, $connection: ListAllDataDetailedOfAModelConnectionPayload) { getModelData(model: $model, limit: $limit, page: $page, where: $where, connection: $connection) { count results { id data meta { created_at updated_at status } } } }`,
 	"list_data":                         `query($model: String!, $limit: Int, $page: Int, $search: String, $where: JSON) { getModelData(model: $model, limit: $limit, page: $page, search: $search, where: $where) { count results { id data meta { created_at updated_at status } } } }`,
 	"delete_data":                       `mutation($model_name: String!, $_id: String) { deleteModelData(model_name: $model_name, _id: $_id) { id } }`,
 	"upsert_data":                       `mutation($model_name: String!, $_id: String, $payload: JSON, $status: String, $connect: JSON, $disconnect: JSON) { upsertModelData(model_name: $model_name, _id: $_id, payload: $payload, status: $status, connect: $connect, disconnect: $disconnect) { id } }`,

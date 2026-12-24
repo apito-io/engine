@@ -258,3 +258,53 @@ func TestExchangeGrantsWriteOnlyForWritePresets(t *testing.T) {
 		t.Fatal("mcp_assistant token got write")
 	}
 }
+
+// relSystem answers projectModelsInfo with fixed connections and records the
+// connection filter sent to getModelData.
+type relSystem struct{ conn map[string]any }
+
+func (r *relSystem) GraphQL(_ context.Context, _, _, _, query string, vars map[string]any) (json.RawMessage, error) {
+	if strings.Contains(query, "projectModelsInfo") {
+		switch vars["model_name"] {
+		case "order":
+			return json.RawMessage(`{"data":{"projectModelsInfo":[{"name":"order","connections":[{"model":"customer","relation":"has_one","known_as":""}]}]}}`), nil
+		case "customer":
+			return json.RawMessage(`{"data":{"projectModelsInfo":[{"name":"customer","connections":[{"model":"order","relation":"has_many","known_as":""}]}]}}`), nil
+		}
+		return json.RawMessage(`{"data":{"projectModelsInfo":[]}}`), nil
+	}
+	r.conn, _ = vars["connection"].(map[string]any)
+	return json.RawMessage(`{"data":{"getModelData":{"count":1,"results":[{"id":"c1","data":{"name":"Alice"}}]}}}`), nil
+}
+func (r *relSystem) REST(context.Context, string, string, string, []byte) (int, json.RawMessage, error) {
+	return 404, nil, nil
+}
+
+func TestRelatedDataBuildsForwardConnection(t *testing.T) {
+	sys := &relSystem{}
+	h := &Handler{opt: Options{System: sys}}
+	ctx := context.Background()
+	for _, tc := range []struct{ from, related, relType string }{
+		{"order", "customer", "has_one"},
+		{"customer", "order", "has_many"},
+	} {
+		out, e := h.relatedData(ctx, map[string]any{"model": tc.from, "id": "x1", "related": tc.related}, "p", "", "t")
+		if e != nil {
+			t.Fatalf("%s→%s: %v", tc.from, tc.related, e.Error)
+		}
+		c := sys.conn
+		if c["model"] != tc.related || c["to_model"] != tc.from || c["relation_type"] != tc.relType || c["connection_type"] != "forward" || c["_id"] != "x1" {
+			t.Fatalf("%s→%s connection = %#v", tc.from, tc.related, c)
+		}
+		if m, _ := out.(map[string]any); m["relation"] == nil {
+			t.Fatalf("no relation label in %#v", out)
+		}
+	}
+	_, e := h.relatedData(ctx, map[string]any{"model": "order", "id": "x1", "related": "supplier"}, "p", "", "t")
+	if e == nil || len(e.ValidValues) != 1 || e.ValidValues[0] != "customer" {
+		t.Fatalf("unknown relation error = %#v", e)
+	}
+	if _, e := h.relatedData(ctx, map[string]any{"model": "nope", "id": "x1", "related": "order"}, "p", "", "t"); e == nil {
+		t.Fatal("unknown model accepted")
+	}
+}
