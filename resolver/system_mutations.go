@@ -2538,6 +2538,18 @@ func (s *GraphQLServer) UpsertFieldToModelResolverFn(p graphql.ResolveParams) (i
 		return nil, fmt.Errorf("a field with identifier '%s' already exists", identifier)
 	}
 
+	// fieldInfo points into the cached live schema. Edit a copy so a staged
+	// update (draft) never changes live; the copy is written back only when
+	// the change is applied directly (no staging, or publish replay).
+	liveField := fieldInfo
+	if fieldInfo != nil {
+		copied, cerr := cloneFieldInfo(fieldInfo)
+		if cerr != nil {
+			return nil, cerr
+		}
+		fieldInfo = copied
+	}
+
 	if fieldInfo == nil {
 		fieldInfo = &models.FieldInfo{
 			Identifier: identifier,
@@ -2556,6 +2568,9 @@ func (s *GraphQLServer) UpsertFieldToModelResolverFn(p graphql.ResolveParams) (i
 
 	if val, ok := p.Args["input_type"].(string); ok {
 		fieldInfo.InputType = val
+	}
+	if fieldInfo.InputType == "" && fieldInfo.FieldType != "" {
+		fieldInfo.InputType = _const.GetInputTypebyFieldType(fieldInfo.FieldType)
 	}
 
 	if val, ok := p.Args["field_sub_type"].(string); ok && val != "" {
@@ -2682,6 +2697,10 @@ func (s *GraphQLServer) UpsertFieldToModelResolverFn(p graphql.ResolveParams) (i
 	}
 
 	return s.tryStageSchemaMutation(cache, p.Context, project, models.SchemaOpTypeAddField, graphqlArgsMap(p), func() (interface{}, error) {
+		if liveField != nil {
+			*liveField = *fieldInfo
+			param.FieldInfo = liveField
+		}
 		err = s.runSchemaChange(cache.Ctx, schemasvc.RunInput{
 			Ctx:           cache.Ctx,
 			Project:       project,
@@ -4469,3 +4488,16 @@ func (s *GraphQLServer) DeleteModelDataFnFn(p graphql.ResolveParams) (interface{
 	return apitoFunc.ProviderConfig, nil
 }
 */
+
+// cloneFieldInfo deep-copies a field so edits do not reach the live schema.
+func cloneFieldInfo(f *models.FieldInfo) (*models.FieldInfo, error) {
+	raw, err := json.Marshal(f)
+	if err != nil {
+		return nil, err
+	}
+	out := &models.FieldInfo{}
+	if err := json.Unmarshal(raw, out); err != nil {
+		return nil, err
+	}
+	return out, nil
+}

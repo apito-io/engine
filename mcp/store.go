@@ -13,9 +13,10 @@ import (
 // Store is the durable OAuth client, transaction, and credential record.
 // It is not the process-local device-login map.
 type Store struct {
-	path string
-	mu   sync.Mutex
-	data fileData
+	path      string
+	mu        sync.Mutex
+	data      fileData
+	lastPrune time.Time
 }
 
 type fileData struct {
@@ -24,6 +25,16 @@ type fileData struct {
 	Codes    map[string]CodeRecord    `json:"codes"`
 	Access   map[string]AccessRecord  `json:"access"`
 	Refresh  map[string]RefreshRecord `json:"refresh"`
+	Scopes   map[string]ScopeRecord   `json:"scopes,omitempty"`
+}
+
+// ScopeRecord is the project (and tenant) a remote MCP session selected with
+// use_project. It is keyed by the access token's refresh lineage (client+user)
+// so a refreshed token keeps its selection.
+type ScopeRecord struct {
+	ProjectID string    `json:"project_id"`
+	TenantID  string    `json:"tenant_id,omitempty"`
+	ExpiresAt time.Time `json:"expires_at"`
 }
 
 type ClientRecord struct {
@@ -111,6 +122,9 @@ func OpenStore(path string) (*Store, error) {
 	if s.data.Clients == nil {
 		s.data = newFileData()
 	}
+	if s.data.Scopes == nil {
+		s.data.Scopes = map[string]ScopeRecord{}
+	}
 	return s, nil
 }
 
@@ -121,6 +135,7 @@ func newFileData() fileData {
 		Codes:    map[string]CodeRecord{},
 		Access:   map[string]AccessRecord{},
 		Refresh:  map[string]RefreshRecord{},
+		Scopes:   map[string]ScopeRecord{},
 	}
 }
 
@@ -196,6 +211,7 @@ func (s *Store) SaveAccess(raw string, rec AccessRecord) error {
 	defer s.mu.Unlock()
 	rec.Hash = tokenHash(raw)
 	s.data.Access[rec.Hash] = rec
+	s.pruneLocked(time.Now())
 	return s.flushLocked()
 }
 
@@ -234,6 +250,69 @@ func (s *Store) expireLocked(now time.Time) {
 	for id, rec := range s.data.Requests {
 		if now.After(rec.ExpiresAt) {
 			delete(s.data.Requests, id)
+		}
+	}
+}
+
+// SaveScope records the project a session selected.
+func (s *Store) SaveScope(key string, rec ScopeRecord) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.data.Scopes[key] = rec
+	s.pruneLocked(time.Now())
+	return s.flushLocked()
+}
+
+// Scope returns the session's selected project, if still valid.
+func (s *Store) Scope(key string) (ScopeRecord, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	rec, ok := s.data.Scopes[key]
+	if !ok || time.Now().After(rec.ExpiresAt) {
+		return ScopeRecord{}, false
+	}
+	return rec, true
+}
+
+// pruneLocked drops expired tokens, codes, requests and scopes, and clients
+// that were registered over 30 days ago and no longer hold a live token. It
+// keeps mcp-oauth.json from growing with every reconnect.
+func (s *Store) pruneLocked(now time.Time) {
+	if now.Sub(s.lastPrune) < time.Hour {
+		return
+	}
+	s.lastPrune = now
+	s.expireLocked(now)
+	live := map[string]bool{}
+	for id, rec := range s.data.Access {
+		if now.After(rec.ExpiresAt) {
+			delete(s.data.Access, id)
+			continue
+		}
+		live[rec.ClientID] = true
+	}
+	for id, rec := range s.data.Refresh {
+		if now.After(rec.ExpiresAt) {
+			delete(s.data.Refresh, id)
+			continue
+		}
+		if !rec.Used {
+			live[rec.ClientID] = true
+		}
+	}
+	for id, rec := range s.data.Codes {
+		if now.After(rec.ExpiresAt) {
+			delete(s.data.Codes, id)
+		}
+	}
+	for id, rec := range s.data.Scopes {
+		if now.After(rec.ExpiresAt) {
+			delete(s.data.Scopes, id)
+		}
+	}
+	for id, rec := range s.data.Clients {
+		if !live[id] && now.Sub(rec.CreatedAt) > 30*24*time.Hour {
+			delete(s.data.Clients, id)
 		}
 	}
 }

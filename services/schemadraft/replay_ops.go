@@ -6,6 +6,7 @@ import (
 	"math"
 	"strings"
 
+	_const "github.com/apito-io/engine/const"
 	"github.com/apito-io/engine/models"
 	"github.com/apito-io/engine/utility"
 )
@@ -267,6 +268,12 @@ func draftAddField(draft *models.ProjectSchema, op *Operation) error {
 	}
 	if in, ok := op.Payload["input_type"].(string); ok {
 		f.InputType = in
+	}
+	if f.InputType == "" && fieldType != "" {
+		// API and MCP callers often send only field_type. Without an input
+		// type the published column DDL is invalid ("NOT NULL DEFAULT <nil>",
+		// "unsupported number input_type"), so derive it as the console does.
+		f.InputType = _const.GetInputTypebyFieldType(fieldType)
 	}
 	if desc, ok := op.Payload["field_description"].(string); ok {
 		f.Description = desc

@@ -45,6 +45,7 @@ type Auditor interface {
 type AuditEvent struct {
 	RequestID string `json:"request_id"`
 	Tool      string `json:"tool"`
+	Action    string `json:"action,omitempty"`
 	Transport string `json:"transport"`
 	Edition   string `json:"edition"`
 	ProjectID string `json:"project_id,omitempty"`
@@ -419,7 +420,35 @@ func (h *Handler) exchange(c echo.Context) error {
 	if err != nil || resource != h.resource(c) {
 		return c.JSON(http.StatusBadRequest, map[string]string{"error": "invalid_target"})
 	}
-	return h.issue(c, "apito-cli", resource, "", subject, false)
+	return h.issue(c, "apito-cli", resource, "", subject, h.subjectAllowsWrite(c, subject))
+}
+
+// subjectAllowsWrite applies the same rule as console approval to an access
+// token exchanged directly (CLI, eval harness): write tools only when the
+// token was minted with the MCP advanced preset or write capabilities.
+func (h *Handler) subjectAllowsWrite(c echo.Context, subject string) bool {
+	if h.opt.System == nil {
+		return false
+	}
+	status, raw, err := h.opt.System.REST(c.Request().Context(), subject, http.MethodGet, "/system/access-tokens/me", nil)
+	if err != nil || status >= 400 {
+		return false
+	}
+	var me struct {
+		Preset       string   `json:"preset"`
+		Capabilities []string `json:"capabilities"`
+		Token        *struct {
+			Preset       string   `json:"preset"`
+			Capabilities []string `json:"capabilities"`
+		} `json:"token"`
+	}
+	if json.Unmarshal(raw, &me) != nil {
+		return false
+	}
+	if me.Token != nil {
+		me.Preset, me.Capabilities = me.Token.Preset, me.Token.Capabilities
+	}
+	return presetAllowsWrite(me.Preset, me.Capabilities)
 }
 
 func (h *Handler) issue(c echo.Context, clientID, resource, userID, internal string, allowWrite bool) error {
@@ -497,20 +526,16 @@ func (h *Handler) mcp(c echo.Context) error {
 	c.Response().Header().Set("Mcp-Session-Id", session)
 	switch req.Method {
 	case "initialize":
-		return h.writeRPC(c, result(req.ID, map[string]any{
-			"protocolVersion": mcpProtocol,
-			"capabilities":    map[string]any{"tools": map[string]any{}},
-			"serverInfo":      map[string]any{"name": "apito-mcp", "version": "2.0.0"},
-		}))
+		return h.writeRPC(c, result(req.ID, h.initializeResult(req.Params)))
 	case "notifications/initialized", "ping":
 		if req.ID == nil {
 			return c.NoContent(http.StatusAccepted)
 		}
 		return h.writeRPC(c, result(req.ID, map[string]any{}))
 	case "tools/list":
-		return h.writeRPC(c, result(req.ID, map[string]any{"tools": h.toolList(access)}))
+		return h.writeRPC(c, result(req.ID, map[string]any{"tools": h.surfaceList(access)}))
 	case "tools/call":
-		return h.writeRPC(c, h.call(c, req, access))
+		return h.writeRPC(c, h.callSurface(c, req, access))
 	default:
 		return h.writeRPC(c, jsonRPC{ID: req.ID, Error: &rpcError{Code: -32601, Message: "method not found"}})
 	}

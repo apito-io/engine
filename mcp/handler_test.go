@@ -125,19 +125,27 @@ func TestOAuthAndMCPHTTP(t *testing.T) {
 	if init.Code != http.StatusOK || !strings.Contains(init.Body.String(), "apito-mcp") {
 		t.Fatalf("initialize %d %s", init.Code, init.Body.String())
 	}
+	if !strings.Contains(init.Body.String(), `"instructions"`) {
+		t.Fatalf("initialize has no instructions: %s", init.Body.String())
+	}
 	list := postJSON(t, e, "/mcp", `{"jsonrpc":"2.0","id":2,"method":"tools/list"}`, access)
-	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), "search_tenants") {
-		t.Fatalf("tools/list %s", list.Body.String())
+	if list.Code != http.StatusOK || !strings.Contains(list.Body.String(), `"name":"query_tenants"`) || strings.Contains(list.Body.String(), `"name":"manage_tenant"`) {
+		t.Fatalf("tools/list (%d bytes) missing query_tenants or shows manage_tenant to a read grant", len(list.Body.String()))
 	}
-	denied := postJSON(t, e, "/mcp", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"delete_tenant","arguments":{"tenant_id":"t1"}}}`, access)
-	if !strings.Contains(denied.Body.String(), "confirm_destructive") {
-		t.Fatalf("destructive = %s", denied.Body.String())
+	// A read-only grant must not run write tools even when the name is known.
+	denied := postJSON(t, e, "/mcp", `{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"manage_tenant","arguments":{"action":"delete","tenant_id":"t1","confirm":true}}}`, access)
+	if !strings.Contains(denied.Body.String(), "read-only") || !strings.Contains(denied.Body.String(), `"isError":true`) {
+		t.Fatalf("write with read grant = %s", denied.Body.String())
 	}
-	called := postJSON(t, e, "/mcp", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"search_tenants","arguments":{"project_id":"p1","q":"acme"}}}`, access)
-	if !strings.Contains(system.query, "searchTenants") || !strings.Contains(called.Body.String(), "ok") {
+	legacy := postJSON(t, e, "/mcp", `{"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"search_tenants","arguments":{}}}`, access)
+	if !strings.Contains(legacy.Body.String(), "This tool was replaced: use query_tenants(action:") {
+		t.Fatalf("legacy hint = %s", legacy.Body.String())
+	}
+	called := postJSON(t, e, "/mcp", `{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"query_tenants","arguments":{"action":"search","project_id":"p1","q":"acme"}}}`, access)
+	if !strings.Contains(system.query, "searchTenants") || !strings.Contains(called.Body.String(), "true") {
 		t.Fatalf("query %s body %s", system.query, called.Body.String())
 	}
-	if len(audited) == 0 || audited[len(audited)-1].Tool != "search_tenants" {
+	if len(audited) == 0 || audited[len(audited)-1].Tool != "query_tenants" || audited[len(audited)-1].Action != "search" {
 		t.Fatalf("audit = %+v", audited)
 	}
 

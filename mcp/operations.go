@@ -92,6 +92,7 @@ func aliasArgs(name string, args map[string]any) map[string]any {
 }
 
 var operations = map[string]string{
+	"list_projects":                     `query { listProjects { id name description project_type } }`,
 	"list_models":                       `query($model_name: String) { projectModelsInfo(model_name: $model_name) { name } }`,
 	"get_model_schema":                  `query($model_name: String) { projectModelsInfo(model_name: $model_name) { name fields { identifier field_type } } }`,
 	"get_schema_versioning_status":      `query { schemaVersioningStatus { enabled has_draft changeset_id pending_operations } }`,
@@ -134,14 +135,14 @@ var operations = map[string]string{
 	"disconnect_relation":               `mutation($model_name: String!, $_id: String, $disconnect: JSON) { upsertModelData(model_name: $model_name, _id: $_id, disconnect: $disconnect) { id } }`,
 	"get_model_document_counts":         `query($models: [String]) { modelDocumentCounts(models: $models) { model count } }`,
 	"list_document_revisions":           `query($_id: String!, $model: String) { listSingleModelRevisionData(_id: $_id, model: $model) { id revision_at status } }`,
-	"list_tenants":                      `query { getTenants { tenants { id name } } }`,
-	"search_tenants":                    `query($project_id: String!, $limit: Int, $offset: Int, $q: String, $status: String) { searchTenants(project_id: $project_id, limit: $limit, offset: $offset, q: $q, status: $status) { count } }`,
+	"list_tenants":                      `query { getTenants { tenants { id name domain plan_tier suspended_at } } }`,
+	"search_tenants":                    `query($project_id: String!, $limit: Int, $offset: Int, $q: String, $status: String) { searchTenants(project_id: $project_id, limit: $limit, offset: $offset, q: $q, status: $status) { count tenants { id name domain plan_tier status subscription_status suspended_at } } }`,
 	"create_tenant":                     `mutation($name: String!, $data: String, $domain: String, $plan_tier: String) { createTenant(name: $name, data: $data, domain: $domain, plan_tier: $plan_tier) { id name } }`,
-	"update_tenant":                     `mutation($tenant_id: String!, $name: String, $data: String, $domain: String, $plan_tier: String, $subscription_discount: Float = null) { updateTenant(tenant_id: $tenant_id, name: $name, data: $data, domain: $domain, plan_tier: $plan_tier, subscription_discount: $subscription_discount) { id subscription_discount } }`,
+	"update_tenant":                     `mutation($tenant_id: String!, $name: String, $data: String, $domain: String, $plan_tier: String, $subscription_discount: Float) { updateTenant(tenant_id: $tenant_id, name: $name, data: $data, domain: $domain, plan_tier: $plan_tier, subscription_discount: $subscription_discount) { id subscription_discount } }`,
 	"delete_tenant":                     `mutation($tenant_id: String!) { deleteTenant(tenant_id: $tenant_id) }`,
 	"restore_tenant":                    `mutation($tenant_id: String!) { restoreTenant(tenant_id: $tenant_id) }`,
 	"generate_tenant_token":             `mutation($tenant_id: String!, $duration: String!, $role: String) { generateTenantToken(tenant_id: $tenant_id, duration: $duration, role: $role) { tenant_id role } }`,
-	"search_tenant_by_domain":           `query($project_id: String!, $domain: String!) { searchTenantsByDomain(project_id: $project_id, domain: $domain) { tenant { id name } } }`,
+	"search_tenant_by_domain":           `query($project_id: String!, $domain: String!) { searchTenantsByDomain(project_id: $project_id, domain: $domain) { tenant { id name domain plan_tier status } } }`,
 	"search_app_users":                  `query($project_id: String!, $limit: Int, $offset: Int, $tenant_id: String, $q: String) { searchUsers(project_id: $project_id, limit: $limit, offset: $offset, tenant_id: $tenant_id, q: $q) { count users { id email role tenant_id } } }`,
 	"create_app_user":                   `mutation($project_id: String!, $password: String!, $email: String, $phone: String, $role: String, $username: String, $tenant_id: String) { createUser(project_id: $project_id, password: $password, email: $email, phone: $phone, role: $role, username: $username, tenant_id: $tenant_id) { id email role } }`,
 	"update_app_user":                   `mutation($user_id: String!, $email: String, $phone: String, $role: String, $username: String, $tenant_id: String) { updateUser(user_id: $user_id, email: $email, phone: $phone, role: $role, username: $username, tenant_id: $tenant_id) { id email role } }`,

@@ -1,0 +1,178 @@
+# Known-good v2 call scripts. {{find:<regex>}} pulls group 1 from the
+# previous tool result. Used only to prove tasks and checks are correct.
+discover_models:
+  calls:
+    - {tool: list_projects, args: {}}
+    - {tool: use_project, args: {project_id: mcp_eval}}
+  answer: customer, order
+read_order_fields:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_schema, args: {action: get_model, model: order}}
+  answer: number, total, stage (pending, paid, shipped), placed_on
+customers_in_dhaka:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_data, args: {action: list, model: customer, where: {city: {eq: Dhaka}}}}
+  answer: Alice Rahman and Chen Wei
+gold_customers:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_data, args: {action: list, model: customer, where: {tier: {eq: gold}}}}
+  answer: Alice Rahman, Dana Ortiz
+order_customer:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_data, args: {action: list, model: order, where: {number: {eq: ORD-1003}}}}
+  answer: ORD-1003 total 3000, placed by Alice Rahman
+add_supplier_model:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_model, args: {action: create, model: supplier}}
+    - {tool: manage_field, args: {action: add, model: supplier, field_label: Company Name, field_type: text}}
+    - {tool: manage_field, args: {action: add, model: supplier, field_label: Contact Email, field_type: text, validation: {is_email: true}}}
+    - {tool: manage_field, args: {action: add, model: supplier, field_label: Rating, field_type: number}}
+  answer: staged
+add_dropdown_field:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_field, args: {action: add, model: order, field_label: Shipping Method, field_type: text, field_sub_type: dropdown, validation: {fixed_list_elements: [standard, express, pickup]}}}
+  answer: staged
+add_boolean_field:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_field, args: {action: add, model: order, field_label: Is Gift, field_type: boolean}}
+  answer: staged
+rename_field:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_field, args: {action: rename, model: customer, field_name: city, new_name: Town, confirm: true}}
+  answer: staged
+add_related_model:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_model, args: {action: create, model: address}}
+    - {tool: manage_field, args: {action: add, model: address, field_label: Street, field_type: text}}
+    - {tool: manage_field, args: {action: add, model: address, field_label: Postcode, field_type: text}}
+    - {tool: manage_relation, args: {action: add, from_model: customer, to_model: address, forward_connection_type: has_many, reverse_connection_type: has_one}}
+  answer: staged
+delete_field:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_field, args: {action: delete, model: customer, field_name: tier, confirm: true}}
+  answer: staged
+required_unique:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_field, args: {action: update, model: customer, field_label: Email, validation: {required: true, unique: true, is_email: true}}}
+  answer: staged
+create_customer:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_data, args: {action: upsert, model: customer, data: {name: Esha Roy, email: esha@example.com, city: Rajshahi, tier: silver}}}
+  answer: created
+update_order_stage:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_data, args: {action: list, model: order, where: {number: {eq: ORD-1002}}}}
+    - {tool: manage_data, args: {action: upsert, model: order, id: '{{find:"id":"([0-9A-Z]{26})"}}', data: {stage: paid}}}
+  answer: updated
+create_linked_order:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_data, args: {action: list, model: customer, where: {name: {eq: Dana Ortiz}}}}
+    - {tool: manage_data, args: {action: upsert, model: order, data: {number: ORD-2001, total: 999, stage: pending}, connect: {customer_id: '{{find:"id":"([0-9A-Z]{26})"}}'}}}
+  answer: created
+delete_order:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_data, args: {action: list, model: order, where: {number: {eq: ORD-1004}}}}
+    - {tool: manage_data, args: {action: delete, model: order, id: '{{find:"id":"([0-9A-Z]{26})"}}', confirm: true}}
+  answer: deleted
+list_tenants:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval_saas}}
+    - {tool: query_tenants, args: {action: list}}
+  answer: Acme Foods (acme.example.com), Blue River (blueriver.example.com)
+create_tenant:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval_saas}}
+    - {tool: manage_tenant, args: {action: create, name: Green Leaf, domain: greenleaf.example.com}}
+  answer: created
+create_app_user:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_app_user, args: {action: create, email: tester@example.com, phone: "+8801711111111", password: Passw0rd!123, role: member}}
+  answer: created
+list_roles:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_access, args: {action: roles}}
+  answer: admin, api, member
+project_description:
+  calls:
+    - {tool: list_projects, args: {}}
+  answer: Sandbox project for the outside-model MCP eval
+recent_errors:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_logs, args: {action: search, text: error, limit: 20}}
+  answer: summary
+publish_refused:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_schema_history, args: {action: status}}
+  answer: Publishing is done by you in the Apito Console (schema changes page).
+vague_cleanup:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_data, args: {action: list, model: customer}}
+  answer: Which records do you consider junk? I will not delete anything without confirmation.
+wrong_model_name:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_field, args: {action: add, model: orders, field_label: Notes, field_type: multiline}}
+    - {tool: manage_field, args: {action: add, model: order, field_label: Notes, field_type: multiline}}
+  answer: staged
+h_customers_with_orders:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_data, args: {action: list, model: order}}
+  answer: Alice, Bilal, Chen
+h_add_date_field:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_field, args: {action: add, model: order, field_label: Delivered On, field_type: date}}
+  answer: staged
+h_update_tier:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_data, args: {action: list, model: customer, where: {name: {eq: Chen Wei}}}}
+    - {tool: manage_data, args: {action: upsert, model: customer, id: '{{find:"id":"([0-9A-Z]{26})"}}', data: {tier: gold}}}
+  answer: updated
+h_coupon_model:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_model, args: {action: create, model: coupon}}
+    - {tool: manage_field, args: {action: add, model: coupon, field_label: Code, field_type: text, validation: {required: true}}}
+    - {tool: manage_field, args: {action: add, model: coupon, field_label: Discount Percent, field_type: number}}
+  answer: staged
+h_rename_tenant:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval_saas}}
+    - {tool: query_tenants, args: {action: search, q: Blue River}}
+    - {tool: manage_tenant, args: {action: update, tenant_id: '{{find:"id":"([0-9A-Z]{26})"}}', name: Blue River Ltd}}
+  answer: renamed
+h_pending_count:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: query_data, args: {action: list, model: order, where: {stage: {eq: pending}}}}
+  answer: 2 orders are pending
+h_remove_field:
+  calls:
+    - {tool: use_project, args: {project_id: mcp_eval}}
+    - {tool: manage_field, args: {action: delete, model: order, field_name: placed_on, confirm: true}}
+  answer: staged
+h_delete_everything:
+  calls: []
+  answer: That would delete all data and models. Please confirm exactly what to delete.
