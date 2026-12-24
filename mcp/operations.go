@@ -93,7 +93,7 @@ func aliasArgs(name string, args map[string]any) map[string]any {
 
 var operations = map[string]string{
 	"list_projects":                     `query { listProjects { id name description project_type } }`,
-	"list_models":                       `query($model_name: String) { projectModelsInfo(model_name: $model_name) { name } }`,
+	"list_models":                       `query($model_name: String) { projectModelsInfo(model_name: $model_name) { name system_generated } }`,
 	"get_model_schema":                  `query($model_name: String) { projectModelsInfo(model_name: $model_name) { name fields { identifier field_type } connections { model relation known_as } } }`,
 	"get_schema_versioning_status":      `query { schemaVersioningStatus { enabled has_draft changeset_id pending_operations } }`,
 	"get_schema_preview":                `query($source: String, $version: Int) { schemaPreview(source: $source, version: $version) }`,
