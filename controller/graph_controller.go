@@ -1079,11 +1079,21 @@ func (g *GraphCtrl) publishMutationField() *graphql.Field {
 	}
 }
 
+// OnRealtimeConnect, when set by the host, is told about every realtime
+// socket once it is authenticated; the returned func runs when it closes.
+// Hosts use it to count connections. Unset means nothing is reported.
+var OnRealtimeConnect func(c echo.Context) (closed func())
+
 // PublicSubscriptionWrapHandler serves per-project public GraphQL subscriptions.
 // A WebSocket upgrade streams <model>Changed and broadcast. A normal POST runs
 // the same schema so the console explorer can introspect it.
 func (g *GraphCtrl) PublicSubscriptionWrapHandler(c echo.Context) error {
 	if websocket.IsWebSocketUpgrade(c.Request()) {
+		if hook := OnRealtimeConnect; hook != nil {
+			if closed := hook(c); closed != nil {
+				defer closed()
+			}
+		}
 		return g.servePublicSubscriptionSocket(c)
 	}
 	return g.servePublicSubscriptionHTTP(c)

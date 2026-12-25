@@ -377,3 +377,68 @@ func TestFilesControllerListRewritesFreeCloudURL(t *testing.T) {
 	require.Equal(t, models.FreeCloudStorageLimitBytes(fc.Cfg), payload.StorageLimitBytes)
 	require.Contains(t, db.files[0].URL, ".r2.cloudflarestorage.com")
 }
+
+func TestFilesControllerMediaLimitHook(t *testing.T) {
+	prev := ProjectMediaLimit
+	t.Cleanup(func() { ProjectMediaLimit = prev })
+	fc := &FilesController{Cfg: freeCloudFilesConfig()}
+	project := &models.Project{ID: "proj-1"}
+	envLimit := models.FreeCloudStorageLimitBytes(fc.Cfg)
+
+	ProjectMediaLimit = nil
+	require.Equal(t, envLimit, fc.mediaLimitBytes(context.Background(), project))
+
+	ProjectMediaLimit = func(_ context.Context, id string) (int64, bool) {
+		switch id {
+		case "proj-1":
+			return 20 << 30, true
+		case "zero":
+			return 0, true
+		}
+		return 0, false
+	}
+	require.Equal(t, int64(20<<30), fc.mediaLimitBytes(context.Background(), project))
+	require.Equal(t, envLimit, fc.mediaLimitBytes(context.Background(), &models.Project{ID: "other"}), "ok=false falls back")
+	require.Equal(t, envLimit, fc.mediaLimitBytes(context.Background(), &models.Project{ID: "zero"}), "a zero limit falls back")
+}
+
+func TestFilesControllerUploadFreeCloudUsesHookLimit(t *testing.T) {
+	prev := ProjectMediaLimit
+	t.Cleanup(func() { ProjectMediaLimit = prev })
+	cfg := freeCloudFilesConfig()
+	envLimit := models.FreeCloudStorageLimitBytes(cfg)
+	ProjectMediaLimit = func(context.Context, string) (int64, bool) { return envLimit * 2, true }
+
+	e := echo.New()
+	body := &bytes.Buffer{}
+	w := multipart.NewWriter(body)
+	part, err := w.CreateFormFile("file", "photo.png")
+	require.NoError(t, err)
+	_, err = part.Write([]byte{0x89, 0x50, 0x4e, 0x47})
+	require.NoError(t, err)
+	require.NoError(t, w.Close())
+
+	// Full by the env limit, but the limit from the hook is higher.
+	db := &mockProjectFilesDB{files: []*models.ProjectFile{{ID: "full", ProjectID: "proj-1", Size: envLimit}}}
+	uploader := &mockUploader{}
+	fc := &FilesController{
+		Cfg: cfg,
+		cacheProvider: &stubCacheProvider{cache: &models.ApplicationCache{
+			Ctx: context.Background(),
+			Project: &models.Project{
+				ID:              "proj-1",
+				StorageSettings: &models.StorageSettings{UseFreeCloudStorage: models.BoolPtr(true)},
+			},
+		}},
+		driverResolver: &stubProjectDriverResolver{store: db},
+		Storage: func(*models.Project, *models.Config) (ObjectUploader, error) {
+			return uploader, nil
+		},
+	}
+	req := httptest.NewRequest(http.MethodPost, "/secured/files/upload", body)
+	req.Header.Set(echo.HeaderContentType, w.FormDataContentType())
+	rec := httptest.NewRecorder()
+	require.NoError(t, fc.Upload(e.NewContext(req, rec)))
+	require.NotEqual(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	require.Len(t, uploader.uploaded, 1)
+}

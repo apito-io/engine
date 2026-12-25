@@ -5,7 +5,6 @@ go 1.25.4
 require (
 	github.com/99designs/gqlgen v0.17.76
 	github.com/JohannesKaufmann/html-to-markdown v1.6.0
-	github.com/RashadAnsari/go-batch/v2 v2.1.0
 	github.com/apito-io/apitoBolt v0.1.2 // indirect
 	github.com/apito-io/oas v1.2.3
 	github.com/apito-io/types v0.1.4

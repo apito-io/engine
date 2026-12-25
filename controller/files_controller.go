@@ -62,6 +62,20 @@ func (g *graphqlProjectFilesResolver) GetProjectFilesStore(ctx context.Context) 
 	return store, nil
 }
 
+// ProjectMediaLimit, when set by the host, gives a project's limit in bytes
+// for media kept on the engine's free cloud storage. ok=false falls back to
+// FREE_CLOUD_STORAGE_LIMIT_GB.
+var ProjectMediaLimit func(ctx context.Context, projectID string) (limit int64, ok bool)
+
+func (fc *FilesController) mediaLimitBytes(ctx context.Context, project *models.Project) int64 {
+	if hook := ProjectMediaLimit; hook != nil && project != nil {
+		if limit, ok := hook(ctx, project.ID); ok && limit > 0 {
+			return limit
+		}
+	}
+	return models.FreeCloudStorageLimitBytes(fc.Cfg)
+}
+
 // FilesController handles /secured/files REST endpoints.
 type FilesController struct {
 	Cfg            *models.Config
@@ -186,7 +200,7 @@ func (fc *FilesController) Upload(c echo.Context) error {
 		if err != nil {
 			return fc.jsonError(c, http.StatusInternalServerError, "could not verify storage usage")
 		}
-		if currentBytes+size > models.FreeCloudStorageLimitBytes(fc.Cfg) {
+		if currentBytes+size > fc.mediaLimitBytes(c.Request().Context(), cache.Project) {
 			return fc.jsonError(c, http.StatusForbidden, ae.MEDIA_STORAGE_LIMIT_REACHED)
 		}
 	}
@@ -340,7 +354,7 @@ func (fc *FilesController) List(c echo.Context) error {
 	if models.UseFreeCloudStorageEffective(cache.Project) {
 		if used, err := store.SumProjectFilesSize(dbCtx); err == nil {
 			out["storage_used_bytes"] = used
-			out["storage_limit_bytes"] = models.FreeCloudStorageLimitBytes(fc.Cfg)
+			out["storage_limit_bytes"] = fc.mediaLimitBytes(c.Request().Context(), cache.Project)
 		}
 	}
 	return c.JSON(http.StatusOK, out)
