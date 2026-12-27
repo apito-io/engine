@@ -7,7 +7,6 @@ import (
 	"github.com/apito-io/engine/models"
 	"github.com/apito-io/engine/utility"
 	"github.com/tailor-platform/graphql"
-	"github.com/vektah/gqlparser/v2/ast"
 )
 
 func (s *GraphQLServer) MultiResourceResolverFn(p graphql.ResolveParams) (interface{}, error) {
@@ -23,13 +22,7 @@ func (s *GraphQLServer) MultiResourceResolverFn(p graphql.ResolveParams) (interf
 
 	model := utility.SingularResourceName(p.Info.FieldName)
 
-	var selectionSet *ast.SelectionSet
-	for _, s := range rootSelectionSet {
-		if val := s.(*ast.Field); utility.SingularResourceName(val.Name) == model {
-			selectionSet = &val.SelectionSet
-			break
-		}
-	}
+	selectionSet := rootFieldSelection(rootSelectionSet, p.Info, model)
 
 	/*cache, err := s.GetApplicationCache(router)
 	if err != nil {
@@ -87,13 +80,7 @@ func (s *GraphQLServer) SingleResourceResolverFn(p graphql.ResolveParams) (inter
 
 	model := utility.SingularResourceName(p.Info.FieldName)
 
-	var selectionSet *ast.SelectionSet
-	for _, s := range rootSelectionSet {
-		if val := s.(*ast.Field); utility.SingularResourceName(val.Name) == model {
-			selectionSet = &val.SelectionSet
-			break
-		}
-	}
+	selectionSet := rootFieldSelection(rootSelectionSet, p.Info, model)
 
 	/*cache, err := s.GetApplicationCache(router)
 	if err != nil {
@@ -229,13 +216,7 @@ func (s *GraphQLServer) AggregateResolverFn(p graphql.ResolveParams) (interface{
 
 	model := utility.SingularResourceName(pp.Info.FieldName)
 
-	var selectionSet *ast.SelectionSet
-	for _, s := range rootSelectionSet {
-		if val := s.(*ast.Field); utility.SingularResourceName(val.Name) == model {
-			selectionSet = &val.SelectionSet
-			break
-		}
-	}
+	selectionSet := rootFieldSelection(rootSelectionSet, pp.Info, model)
 
 	var modelType *models.ModelType
 	for _, field := range cache.Project.Schema.Models {
