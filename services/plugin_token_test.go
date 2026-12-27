@@ -24,6 +24,11 @@ func TestPluginTokenLifecycle(t *testing.T) {
 	if p.PluginID != "hc-test" || claims.UserID != "plugin:hc-test" || len(p.Capabilities) != 1 || p.Capabilities[0] != "tenants.read" || claims.IsSuperAdmin {
 		t.Fatalf("principal %+v claims %+v", p, claims)
 	}
+	// System GraphQL needs a role on every call; like user apt_ tokens, plugin tokens carry the
+	// synthetic one and are limited by their capabilities.
+	if claims.Role != "admin" {
+		t.Fatalf("plugin token role = %q, want the access-token role \"admin\"", claims.Role)
+	}
 
 	// A wrong secret fails.
 	bad := raw[:len(raw)-1] + "0"

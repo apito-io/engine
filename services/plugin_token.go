@@ -128,7 +128,11 @@ func validatePluginToken(raw string) (*models.TokenClaims, *models.AccessPrincip
 		PluginID:         entry.pluginID,
 	}
 	claims := &models.TokenClaims{
-		UserID:        principal.IssuerUserID,
+		UserID: principal.IssuerUserID,
+		// The same synthetic role user apt_ tokens carry (see ValidateRaw), so system GraphQL can
+		// build its params; what the plugin may do is still decided by its capabilities. Without
+		// it every /system/graphql call from a plugin failed with "invalid Role".
+		Role:          "admin",
 		TokenType:     "access_token",
 		TokenUniqueID: entry.tokenID,
 		Scopes:        append([]string(nil), entry.capabilities...),
