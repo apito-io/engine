@@ -12,8 +12,10 @@ import (
 	"strings"
 	"time"
 
+	"github.com/apito-io/engine/models"
 	"github.com/apito-io/engine/resolver"
 	pluginService "github.com/apito-io/engine/services/plugin"
+	"github.com/apito-io/types/protobuff"
 	"github.com/labstack/echo/v4"
 )
 
@@ -65,19 +67,23 @@ type PluginStatusInfo struct {
 }
 
 type PluginManifestEntry struct {
-	ID              string                       `json:"id"`
-	Version         string                       `json:"version"`
-	Title           string                       `json:"title"`
-	Capabilities    []string                     `json:"capabilities"`
-	Activated       bool                         `json:"activated"`
-	Official        bool                         `json:"official"`
-	Signed          bool                         `json:"signed"`
-	Publisher       string                       `json:"publisher,omitempty"`
-	BundleURL       string                       `json:"bundle_url,omitempty"`
-	BundleSHA256    string                       `json:"bundle_sha256,omitempty"`
-	ExtensionPoints []string                     `json:"extension_points"`
-	BlockedReason   string                       `json:"blocked_reason,omitempty"`
-	Contributions   *pluginService.Contributions `json:"contributions,omitempty"`
+	ID           string   `json:"id"`
+	Version      string   `json:"version"`
+	Title        string   `json:"title"`
+	Capabilities []string `json:"capabilities"`
+	Activated    bool     `json:"activated"`
+	// WorkspaceActivated: the plugin has workspace sidebar entries and is turned on in
+	// at least one project the caller belongs to. Workspace pages follow this, not the
+	// current project.
+	WorkspaceActivated bool                         `json:"workspace_activated,omitempty"`
+	Official           bool                         `json:"official"`
+	Signed             bool                         `json:"signed"`
+	Publisher          string                       `json:"publisher,omitempty"`
+	BundleURL          string                       `json:"bundle_url,omitempty"`
+	BundleSHA256       string                       `json:"bundle_sha256,omitempty"`
+	ExtensionPoints    []string                     `json:"extension_points"`
+	BlockedReason      string                       `json:"blocked_reason,omitempty"`
+	Contributions      *pluginService.Contributions `json:"contributions,omitempty"`
 }
 
 type PluginManifestResponse struct {
@@ -339,23 +345,26 @@ func (pc *PluginV2Controller) GetPluginManifest(c echo.Context) error {
 		}
 	}
 
+	workspaceActivated := pc.workspaceActivatedPlugins(c, _hashiCorpPlugins)
+
 	var plugins []PluginManifestEntry
 	for pluginID, pluginDetails := range _hashiCorpPlugins {
 		caps := pluginService.CapabilitiesFor(pluginID)
 		ui := pluginService.UIManifestFor(pluginID)
 		entry := PluginManifestEntry{
-			ID:              pluginID,
-			Version:         pluginDetails.Version,
-			Title:           pluginDetails.Title,
-			Capabilities:    caps,
-			Activated:       activated[pluginID],
-			Official:        ui.Official,
-			Signed:          ui.Signed,
-			Publisher:       ui.Publisher,
-			BundleURL:       ui.BundleURL,
-			BundleSHA256:    ui.BundleSHA256,
-			ExtensionPoints: caps,
-			Contributions:   pluginService.ContributionsFor(pluginID),
+			ID:                 pluginID,
+			Version:            pluginDetails.Version,
+			Title:              pluginDetails.Title,
+			Capabilities:       caps,
+			Activated:          activated[pluginID],
+			WorkspaceActivated: workspaceActivated[pluginID],
+			Official:           ui.Official,
+			Signed:             ui.Signed,
+			Publisher:          ui.Publisher,
+			BundleURL:          ui.BundleURL,
+			BundleSHA256:       ui.BundleSHA256,
+			ExtensionPoints:    caps,
+			Contributions:      pluginService.ContributionsFor(pluginID),
 		}
 		if ui.BundleURL != "" && !(ui.Official && ui.Signed && ui.BundleSHA256 != "") {
 			entry.BlockedReason = "compiled Console UI requires an Apito-signed official bundle"
@@ -371,6 +380,69 @@ func (pc *PluginV2Controller) GetPluginManifest(c echo.Context) error {
 		Message: fmt.Sprintf("Found %d plugins", len(plugins)),
 		Plugins: plugins,
 	})
+}
+
+// workspaceActivatedPlugins lists the plugins with workspace sidebar entries that are
+// turned on in at least one project the signed-in caller belongs to. Other users'
+// projects never count, so on a shared host one customer's activation shows nothing
+// to another. Plugins without workspace entries cost no project lookups.
+func (pc *PluginV2Controller) workspaceActivatedPlugins(c echo.Context, registry map[string]*protobuff.PluginDetails) map[string]bool {
+	var ids []string
+	for id := range registry {
+		if hasWorkspaceNav(pluginService.ContributionsFor(id)) {
+			ids = append(ids, id)
+		}
+	}
+	userID, _ := c.Get("user").(string)
+	if len(ids) == 0 || strings.TrimSpace(userID) == "" || pc.Server == nil || pc.Server.SystemDriver == nil {
+		return nil
+	}
+	ctx := c.Request().Context()
+	rows, err := pc.Server.SystemDriver.FindUserProjectsWithRoles(ctx, userID)
+	if err != nil {
+		return nil
+	}
+	projects := make([]*models.Project, 0, len(rows))
+	for _, row := range rows {
+		if row == nil || row.Project == nil {
+			continue
+		}
+		project := row.Project
+		if len(project.Plugins) == 0 {
+			// List rows may leave the plugin list out; the cached project has it.
+			if full, ferr := pc.Server.LoadProjectCache(ctx, project.ID); ferr == nil && full != nil {
+				project = full
+			}
+		}
+		projects = append(projects, project)
+	}
+	return activatedInAny(projects, ids)
+}
+
+// hasWorkspaceNav reports whether contributions put an entry in the workspace sidebar.
+func hasWorkspaceNav(c *pluginService.Contributions) bool {
+	if c == nil || c.UI == nil {
+		return false
+	}
+	for _, n := range c.UI.Navigation {
+		if strings.EqualFold(strings.TrimSpace(n.Area), pluginService.NavAreaWorkspace) && !n.Hidden && !n.Settings {
+			return true
+		}
+	}
+	return false
+}
+
+// activatedInAny returns the ids, out of ids, turned on in at least one project.
+func activatedInAny(projects []*models.Project, ids []string) map[string]bool {
+	out := map[string]bool{}
+	for _, project := range projects {
+		for _, id := range ids {
+			if !out[id] && resolver.ProjectPluginActivated(project, id) {
+				out[id] = true
+			}
+		}
+	}
+	return out
 }
 
 // GetPluginUI serves the official signed Console bundle extracted next to the plugin binary.
