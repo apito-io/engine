@@ -39,16 +39,16 @@ func TestActivatedInAnyCountsOnlyTheGivenProjects(t *testing.T) {
 	ids := []string{"hc-partner-plugin", "hc-webhook-plugin"}
 
 	got := activatedInAny([]*models.Project{
-		{ID: "suchok", Plugins: []*models.SavedPluginDetails{eps}},
-		{ID: "rosna", Plugins: []*models.SavedPluginDetails{on}},
+		{ID: "project-a", Plugins: []*models.SavedPluginDetails{eps}},
+		{ID: "project-b", Plugins: []*models.SavedPluginDetails{on}},
 	}, ids)
 	if !got["hc-partner-plugin"] || got["hc-webhook-plugin"] || got["hc-eps-payment-plugin"] {
 		t.Fatalf("one project with the plugin on should count, ids outside the list never: %v", got)
 	}
 
 	got = activatedInAny([]*models.Project{
-		{ID: "suchok", Plugins: []*models.SavedPluginDetails{eps}},
-		{ID: "rosna", Plugins: []*models.SavedPluginDetails{off}},
+		{ID: "project-a", Plugins: []*models.SavedPluginDetails{eps}},
+		{ID: "project-b", Plugins: []*models.SavedPluginDetails{off}},
 		nil,
 	}, ids)
 	if got["hc-partner-plugin"] {
